@@ -4,7 +4,7 @@
 >
 > A dependency-free, single-page floor-plan tool. Set your room size in centimetres, then drag furniture (with real cm dimensions), draw walls freely, and verify the layout. Built with vanilla JS + SVG — the SVG `viewBox` is the real-world cm grid, so the scale is exact and automatic.
 
-**🔗 線上使用：https://lancelotwang114.github.io/room-planner/**
+**🔗 線上使用：https://room-planner-tb1.pages.dev/**
 
 開瀏覽器即用，無需後端、無相依套件、無安裝。
 
@@ -64,6 +64,8 @@ selftest.html 走道檢查的斷言測試（用瀏覽器開，全綠才算過）
 ```
 
 關鍵設計：SVG `viewBox` 直接以公分為座標系，比例尺自動成立；牆填滿一格使牆面對齊格線，家具吸附格線即同時貼齊牆面。
+
+發佈在 Cloudflare Pages（https://room-planner-tb1.pages.dev/）：專案連結本 repo 的 `main` 分支，Framework preset 選 None、Build command 與輸出目錄留空，推送到 `main` 後約一分鐘自動部署。
 
 ## 📄 授權
 
