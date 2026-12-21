@@ -1276,6 +1276,32 @@ function migrate(o){
   Object.assign(L, {area:o.area||L.area, grid:o.grid||10, snap:o.snap!==false, walls:o.walls||[], furniture:o.furniture||[], texts:o.texts||[], customTypes:o.customTypes||[]});
   return { version:2, active:0, tabs:[L] };
 }
+/* 3D：第一次按才從 CDN 載 three.js（0.147 仍附 examples/js 版 OrbitControls），平時不拖慢開啟 */
+// 已載過就跳過；失敗的標籤移除，重試時才不會疊一堆。CDN 檔案加 SRI，被竄改就拒絕執行
+const loadScript = (src, done, sri) => done ? Promise.resolve() : new Promise((ok, no) => {
+  const s = document.createElement('script'); s.src = src;
+  if(sri){ s.integrity = sri; s.crossOrigin = 'anonymous'; }
+  s.onload = ok; s.onerror = () => { s.remove(); no(); }; document.head.appendChild(s);
+});
+const THREE_CDN = 'https://cdn.jsdelivr.net/npm/three@0.147.0/';
+let v3dReady = null;
+async function open3D(){
+  const dlg = $('v3d'), msg = $('v3dMsg');
+  msg.textContent = '載入 3D…'; msg.hidden = false; dlg.showModal();
+  try{
+    v3dReady = v3dReady || loadScript(THREE_CDN+'build/three.min.js', window.THREE, 'sha384-vV17nr/rMaJqmeZkFUzXLpHdQ+ME5QHKdydaqqN+3Ga39RJlNrTatJxHwGV4ml2C')
+      .then(() => loadScript(THREE_CDN+'examples/js/controls/OrbitControls.js', THREE.OrbitControls, 'sha384-I0DMsfimAPIqWT8lF+oA997gRgdUi3jhidoTq3fN0zmn35smXZukD01FLnsPRU9i'))
+      .then(() => loadScript('view3d.js?v=7', window.View3D));
+    await v3dReady;
+  }catch(e){
+    v3dReady = null;   // 下次再按重試
+    msg.textContent = '3D 需要網路連線才能載入，請連上網路後再試。'; return;
+  }
+  if(!dlg.open) return;   // 載入途中已關掉，不啟動繪圖迴圈
+  try{ View3D.show(state, typeColor); msg.hidden = true; }
+  catch(e){ msg.textContent = '這個瀏覽器無法顯示 3D（WebGL 未啟用）。'; }
+}
+
 async function copyImage(){
   const url = URL.createObjectURL(new Blob([buildStandaloneSvg(true)],{type:'image/svg+xml;charset=utf-8'}));
   const img = new Image();
@@ -1370,7 +1396,7 @@ function bindUI(){
   $('clearPreset').onchange= e => { if(!e.target.value) return; clearance.min = +e.target.value; saveClearance(); syncClearInputs(); render(); };
 
   $('btnUndo').onclick = undo; $('btnRedo').onclick = redo;
-  $('btnExample').onclick = loadExample; $('btnSave').onclick = saveFile; $('btnCopy').onclick = copyImage;
+  $('btnExample').onclick = loadExample; $('btnSave').onclick = saveFile; $('btnCopy').onclick = copyImage; $('btn3D').onclick = open3D; $('v3dClose').onclick = () => $('v3d').close();
   $('btnShare').onclick = shareLink; $('btnPrint').onclick = printPlan; $('btnLong').onclick = exportAllPNG;
   $('btnTheme').onclick = toggleTheme;
   $('btnSidebar').onclick = () => document.body.classList.toggle('sidebar-hidden');
@@ -1443,6 +1469,7 @@ function bindUI(){
 
   // 鍵盤
   window.addEventListener('keydown', e => {
+    if($('v3d').open) return;        // 3D 開著時平面圖快捷鍵全停（Esc 由 dialog 自己關）
     if(e.code==='Space' && !/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)){ spaceDown=true; svg.classList.add('mode-pan'); }
     const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName);
     if(e.key==='Escape'){

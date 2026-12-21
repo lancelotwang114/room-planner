@@ -19,7 +19,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,300,0,0&display=block">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=33">
+<link rel="stylesheet" href="style.css?v=34">
 </head>
 <body>
 <header class="topbar">
@@ -30,6 +30,7 @@
   <div class="toolgroups">
     <button id="btnUndo" class="ib" title="復原 (Ctrl+Z)" aria-label="復原"><span class="msr">undo</span></button>
     <button id="btnRedo" class="ib" title="重做 (Ctrl+Y)" aria-label="重做"><span class="msr">redo</span></button>
+    <button id="btn3D" class="ib" title="3D 檢視（只看不改）" aria-label="3D 檢視"><span class="msr">view_in_ar</span></button>
     <button id="btnCopy" class="ib" title="複製平面圖，可貼到 LINE／Discord" aria-label="複製圖"><span class="msr">image</span></button>
     <div class="more-wrap split">
       <button id="btnSave" class="primary" title="存成檔案（可再讀回續編）"><span class="msr">save</span><span class="lbl">存檔</span></button>
@@ -64,6 +65,26 @@
     </div>
   </div>
 </header>
+
+<!-- 3D 檢視：按 3D 才載入 three.js 與 view3d.js；Esc 或 × 關閉 -->
+<dialog id="v3d" class="v3d" aria-labelledby="v3dName">
+  <div class="v3d-bar">
+    <b class="v3d-title"><span class="msr">view_in_ar</span><span id="v3dName">3D 檢視</span></b>
+    <div class="views" role="group" aria-label="視角">
+      <button type="button" data-v="iso" aria-label="斜角" aria-pressed="true"><span class="msr">deployed_code</span><span class="lbl">斜角</span></button>
+      <button type="button" data-v="top" aria-label="鳥瞰" aria-pressed="false"><span class="msr">grid_view</span><span class="lbl">鳥瞰</span></button>
+      <button type="button" data-v="eye" aria-label="人眼" aria-pressed="false"><span class="msr">directions_walk</span><span class="lbl">人眼</span></button>
+    </div>
+    <label class="v3d-range">牆高<input type="range" id="v3dWall" min="40" max="280" step="10" value="120"><output id="v3dWallOut">120 cm</output></label>
+    <label class="v3d-chk"><input type="checkbox" id="v3dLbl" checked>文字</label>
+    <button type="button" class="ib" id="v3dClose" title="回平面圖（Esc）" aria-label="關閉 3D"><span class="msr">close</span></button>
+  </div>
+  <div class="v3d-stage">
+    <canvas id="v3dCanvas"></canvas>
+    <p class="v3d-hint" id="v3dHint">拖曳旋轉・滾輪或雙指縮放・右鍵拖曳平移</p>
+    <p class="v3d-msg" id="v3dMsg" role="status" hidden></p>
+  </div>
+</dialog>
 
 <div id="helpOverlay" class="overlay" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
@@ -219,6 +240,6 @@
   </aside>
 </main>
 
-<script src="app.js?v=37" defer></script>
+<script src="app.js?v=39" defer></script>
 </body>
 </html>

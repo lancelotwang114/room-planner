@@ -397,6 +397,39 @@ input[type=text],input[type=search]{width:100%; font-family:var(--sans)}
 @keyframes fade{from{opacity:0}}
 @keyframes rise{from{opacity:0; transform:translateY(8px) scale(.98)}}
 
+/* ---- 3D 檢視（全畫面 dialog；舞台底色跟著配色，3D 畫布本身透明） ---- */
+.v3d{
+  width:100vw; height:100dvh; max-width:none; max-height:none; margin:0; padding:0; border:0;
+  background:var(--bg); color:var(--ink); display:flex; flex-direction:column;
+}
+.v3d:not([open]){display:none}
+.v3d::backdrop{background:rgba(9,9,11,.45)}
+.v3d-bar{display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:10px 16px; background:var(--paper); border-bottom:1px solid var(--line)}
+.v3d-title{display:flex; align-items:center; gap:6px; font-size:15px; min-width:0; margin-right:auto}
+.v3d-title .msr{color:var(--accent)}
+.v3d-title span:last-child{overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.v3d .views{display:flex; gap:2px; padding:3px; background:var(--soft); border:1px solid var(--line); border-radius:999px}
+.v3d .views button{display:inline-flex; align-items:center; gap:5px; height:30px; padding:0 12px; border:0; border-radius:999px; background:transparent; color:var(--ink); font:600 12px var(--sans); cursor:pointer}
+.v3d .views button .msr{font-size:18px}
+.v3d .views button[aria-pressed="true"]{background:var(--accent); color:var(--on-accent)}
+.v3d-range,.v3d-chk{display:flex; align-items:center; gap:8px; font-size:13px; color:var(--muted)}
+.v3d-range input{width:120px; accent-color:var(--accent)}
+.v3d-range output{font:500 12px var(--mono); min-width:50px}
+.v3d-chk input{accent-color:var(--accent); width:16px; height:16px; margin:0}
+.v3d .ib{width:36px; height:36px; border:0; border-radius:var(--r-ctl); background:transparent; color:var(--muted); cursor:pointer; display:grid; place-items:center}
+.v3d .ib:hover{background:var(--hover-bg); color:var(--accent)}
+.v3d button:focus-visible,.v3d input:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+.v3d-stage{position:relative; flex:1; min-height:0}
+#v3dCanvas{position:absolute; inset:0; width:100%; height:100%; display:block; touch-action:none}
+.v3d-hint{position:absolute; left:16px; bottom:16px; margin:0; padding:6px 12px; border-radius:999px; background:var(--paper); border:1px solid var(--line); color:var(--muted); font-size:12px; pointer-events:none}
+.v3d-msg{position:absolute; inset:0; margin:0; display:grid; place-items:center; padding:24px; text-align:center; color:var(--muted)}
+.v3d-msg[hidden]{display:none}
+@media (max-width:760px){
+  .v3d-bar{padding:8px 12px; gap:8px}
+  .v3d .views .lbl{display:none}
+  .v3d-range input{width:90px}
+}
+
 /* ---- 下拉選單（存檔▾、外觀） ---- */
 .more-wrap{position:relative}
 .menu{
