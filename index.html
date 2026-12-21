@@ -19,7 +19,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,300,0,0&display=block">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=34">
+<link rel="stylesheet" href="style.css?v=36">
 </head>
 <body>
 <header class="topbar">
@@ -30,7 +30,11 @@
   <div class="toolgroups">
     <button id="btnUndo" class="ib" title="復原 (Ctrl+Z)" aria-label="復原"><span class="msr">undo</span></button>
     <button id="btnRedo" class="ib" title="重做 (Ctrl+Y)" aria-label="重做"><span class="msr">redo</span></button>
-    <button id="btn3D" class="ib" title="3D 檢視（只看不改）" aria-label="3D 檢視"><span class="msr">view_in_ar</span></button>
+    <div class="viewsw" role="group" aria-label="檢視模式">
+      <button data-view="2d" aria-pressed="true" title="平面圖（快捷鍵 3 切換）">2D</button>
+      <button data-view="3d" aria-pressed="false" title="3D（快捷鍵 3 切換）">3D</button>
+      <button data-view="split" class="desk-only" aria-pressed="false" title="2D 與 3D 並排" aria-label="並排"><span class="msr">vertical_split</span></button>
+    </div>
     <button id="btnCopy" class="ib" title="複製平面圖，可貼到 LINE／Discord" aria-label="複製圖"><span class="msr">image</span></button>
     <div class="more-wrap split">
       <button id="btnSave" class="primary" title="存成檔案（可再讀回續編）"><span class="msr">save</span><span class="lbl">存檔</span></button>
@@ -66,27 +70,6 @@
   </div>
 </header>
 
-<!-- 3D 檢視：按 3D 才載入 three.js 與 view3d.js；Esc 或 × 關閉 -->
-<dialog id="v3d" class="v3d" aria-labelledby="v3dName">
-  <div class="v3d-bar">
-    <b class="v3d-title"><span class="msr">view_in_ar</span><span id="v3dName">3D 檢視</span></b>
-    <div class="views" role="group" aria-label="視角">
-      <button type="button" data-v="iso" aria-label="斜角" aria-pressed="true"><span class="msr">deployed_code</span><span class="lbl">斜角</span></button>
-      <button type="button" data-v="top" aria-label="鳥瞰" aria-pressed="false"><span class="msr">grid_view</span><span class="lbl">鳥瞰</span></button>
-      <button type="button" data-v="eye" aria-label="人眼" aria-pressed="false"><span class="msr">directions_walk</span><span class="lbl">人眼</span></button>
-    </div>
-    <label class="v3d-range">牆高<input type="range" id="v3dWall" min="40" max="280" step="10" value="120"><output id="v3dWallOut">120 cm</output></label>
-    <label class="v3d-chk"><input type="checkbox" id="v3dLbl" checked>文字</label>
-    <label class="v3d-chk"><input type="checkbox" id="v3dCeil" checked>天花板</label>
-    <button type="button" class="ib" id="v3dClose" title="回平面圖（Esc）" aria-label="關閉 3D"><span class="msr">close</span></button>
-  </div>
-  <div class="v3d-stage">
-    <canvas id="v3dCanvas"></canvas>
-    <p class="v3d-hint" id="v3dHint">拖曳旋轉・滾輪或雙指縮放・右鍵拖曳平移</p>
-    <p class="v3d-msg" id="v3dMsg" role="status" hidden></p>
-  </div>
-</dialog>
-
 <div id="helpOverlay" class="overlay" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
     <button class="modal-x" id="helpClose" aria-label="關閉"><span class="msr">close</span></button>
@@ -98,6 +81,13 @@
       <li><b>房間</b>：拖一個方框生成四面牆；下方提示列可「輸入長寬」直接建。</li>
       <li><b>畫牆</b>：點起點再一路點下去連續畫，點回起點自動封閉，Esc 結束；預設水平／垂直，Shift 畫斜牆。選取牆可輸入精確長度。</li>
       <li><b>量測</b>：拖一條線量任意距離（cm）。</li>
+    </ul>
+    <h3>3D（頂列 2D／3D／並排）</h3>
+    <ul>
+      <li>3D 裡點家具可選取、拖曳移動；<kbd>R</kbd> 旋轉、<kbd>Delete</kbd> 刪除、<kbd>Ctrl</kbd>+<kbd>Z</kbd> 復原，和 2D 同一套。</li>
+      <li>並排時改 2D，3D 即時跟著動。改尺寸、畫牆請在 2D。</li>
+      <li>人眼視角：<kbd>WASD</kbd>／方向鍵走路，或點地板走過去；牆和家具會擋路。</li>
+      <li>地板上的淡紅色＝空間健檢提醒的位置。</li>
     </ul>
     <h3>選取家具後</h3>
     <ul>
@@ -112,14 +102,14 @@
       <li><kbd>R</kbd> 旋轉 90°</li>
       <li><kbd>Ctrl</kbd>+<kbd>Z</kbd>/<kbd>Y</kbd> 復原／重做</li>
       <li><kbd>Ctrl</kbd>+<kbd>C</kbd>/<kbd>V</kbd>/<kbd>D</kbd> 複製／貼上／再製</li>
-      <li><kbd>Ctrl</kbd>+<kbd>A</kbd> 全選</li>
+      <li><kbd>Ctrl</kbd>+<kbd>A</kbd> 全選　<kbd>3</kbd> 切換 2D／3D</li>
       <li><kbd>Delete</kbd> 刪除　<kbd>Esc</kbd> 取消</li>
       <li>滾輪／雙指 縮放</li>
     </ul>
     <h3>其他（右側「房屋」頁）</h3>
     <ul>
       <li><b>房間面積</b>：勾選後牆圍出的每間房自動標坪數。</li>
-      <li><b>空間健檢</b>：勾「標出太窄的走道」，圖上小於設定值的空隙會標紅並列出，點一下跳過去看。貼牆（距離 0）不算違規。</li>
+      <li><b>空間健檢</b>（預設開啟）：圖上小於設定值的空隙會標紅並列出，點一下跳過去看；另檢查床側 60、衣櫃與書桌前、沙發到茶几 35–45 等常見尺寸。貼牆（距離 0）不算違規，椅子可推動不算障礙。</li>
       <li><b>水電符號</b>：插座／開關／網路孔是電氣圖示意符號，畫面大小為好辨識，非實際器具尺寸，也不列入走道計算。</li>
       <li><b>底圖描圖</b>：上傳現成平面圖→校準比例→描牆擺家具。</li>
       <li><b>分頁</b>：多方案並存對比；存檔旁的選單有<b>分享</b>連結、<b>長圖</b>含所有分頁、<b>列印</b>可另存 PDF。</li>
@@ -163,6 +153,25 @@
     </div>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
   </div>
+
+  <!-- 3D：切到 3D／並排才載入 three.js 與 view3d.js -->
+  <section id="v3d" class="v3d" aria-label="3D 檢視" hidden>
+    <div class="v3d-bar">
+      <div class="views" role="group" aria-label="視角">
+        <button type="button" data-v="iso" aria-label="斜角" aria-pressed="true"><span class="msr">deployed_code</span><span class="lbl">斜角</span></button>
+        <button type="button" data-v="top" aria-label="鳥瞰" aria-pressed="false"><span class="msr">grid_view</span><span class="lbl">鳥瞰</span></button>
+        <button type="button" data-v="eye" aria-label="人眼" aria-pressed="false"><span class="msr">directions_walk</span><span class="lbl">人眼</span></button>
+      </div>
+      <label class="v3d-range">牆高<input type="range" id="v3dWall" min="40" max="280" step="10" value="120"><output id="v3dWallOut">120 cm</output></label>
+      <label class="v3d-chk"><input type="checkbox" id="v3dLbl" checked>文字</label>
+      <label class="v3d-chk"><input type="checkbox" id="v3dCeil" checked>天花板</label>
+    </div>
+    <div class="v3d-stage">
+      <canvas id="v3dCanvas"></canvas>
+      <p class="v3d-hint" id="v3dHint">拖曳旋轉・滾輪或雙指縮放・右鍵拖曳平移</p>
+      <p class="v3d-msg" id="v3dMsg" role="status" hidden></p>
+    </div>
+  </section>
 
   <aside class="insp" aria-label="檢視面板">
     <div class="itabs" role="tablist">
@@ -241,6 +250,6 @@
   </aside>
 </main>
 
-<script src="app.js?v=40" defer></script>
+<script src="app.js?v=43" defer></script>
 </body>
 </html>

@@ -53,6 +53,16 @@ eq('插座不參與檢查', checkClearance([F('a','插座',150,0,15,8)], [], are
   eq('旋轉後右側淨距', R && Math.round(R.gap), 310);   // 400-90
   eq('旋轉後下方淨距', B && Math.round(B.gap), 210); } // 300-90
 
+// 8) 健檢規則（healthCheck 讀全域 state）
+const HC = (furn) => { state = {furniture:furn, walls:[], area, grid, texts:[], customTypes:[]}; gapsCache = {}; return healthCheck().map(x => x.txt); };
+eq('床側 40cm 要提醒', HC([F('b','單人床',40,0,90,190)]).some(t => t.includes('床側')), true);
+eq('床貼牆 0cm 不報床側', HC([F('b','單人床',0,0,90,190)]).some(t => t.includes('床側')), false);
+eq('茶几離沙發 20cm 太近', HC([F('s','沙發',0,0,200,90), F('t','茶几',40,110,120,60)]).some(t => t.includes('太近')), true);
+eq('茶几離沙發 40cm 不報', HC([F('s','沙發',0,0,200,90), F('t','茶几',40,130,120,60)]).some(t => t.includes('茶几')), false);
+eq('餐椅貼餐桌不算擋拉椅', HC([F('d','餐桌',100,100,120,80), F('c','餐椅',100,180,45,50)]).some(t => t.includes('拉椅')), false);
+eq('書桌前 50cm 要提醒椅子後退', HC([F('d','書桌',0,0,120,60), F('w','衣櫃',0,110,120,60)]).some(t => t.includes('椅子後退')), true);
+eq('走道 50cm 標一人難通過', HC([F('a','衣櫃',0,0,100,60), F('b','鞋櫃',150,0,100,40)]).some(t => t.includes('一人難通過')), true);
+
 document.getElementById('out').innerHTML =
   `<p><b>${pass} passed, ${fail} failed</b></p>` + rows.join('');
 </script>

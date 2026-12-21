@@ -19,6 +19,7 @@ function furnBox(f){
   return {L, R:L+fw, T, B:T+fh};
 }
 
+let wallN = 0, focus3d = false, layoutKey = null, dirty = false, edit = null;
 let man, walk = false, keys = {}, goal = null, phase = 0, last = 0, solids = [], wallGrp, furnGrp;
 let renderer, scene, camera, controls, world, labelsGroup, ceiling, cutH = null, layout, colorOf, running = false, tween = null, wallH = 120;
 const MAT = {};
@@ -36,7 +37,7 @@ function tint(hex, k){ const c = new THREE.Color(hex); c.lerp(new THREE.Color(k>
 
 /* 家具：在局部座標建模，寬沿 x、深沿 z，-z 為靠牆的背面（與平面圖上緣一致） */
 function buildFurniture(f){
-  const w=f.w, d=f.d, c = new THREE.Color(colorOf(f.type)).getHex();
+  const w=f.w, d=f.d, c = new THREE.Color(f.color || colorOf(f.type)).getHex();
   const g = new THREE.Group(), t = f.type;
   const box = (bw,bh,bd,x,y,z,col,ed) => addBox(g,bw,bh,bd,x,y+bh/2,z,mat(col),ed);
   const cyl = (rt,rb,h,x,y,z,col) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,24), mat(col)); m.position.set(x,y+h/2,z); m.castShadow = true; g.add(m); return m; };
@@ -193,7 +194,7 @@ function build(){
   const L = layout, A = L.area;
   const base = new THREE.Mesh(new THREE.BoxGeometry(A.w+160, 6, A.h+160), mat(0xece4e8)); base.position.set(A.w/2,-3.5,A.h/2); base.receiveShadow = true; world.add(base);
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(A.w, A.h), mat(0xe2cfb3,{roughness:.75})); floor.rotation.x = -Math.PI/2; floor.position.set(A.w/2,0.2,A.h/2); floor.receiveShadow = true; world.add(floor);
-  const {grp, used} = buildWalls(L, wallH); world.add(grp); wallGrp = grp;
+  const {grp, used} = buildWalls(L, wallH); world.add(grp); wallGrp = grp; wallN = solids.length;   // 前 wallN 筆是牆，後面補家具
   // 天花板只朝下單面：從外面俯視看不到，進到人眼視角抬頭才看得到；不投影，免得整屋變暗
   ceiling = new THREE.Mesh(new THREE.PlaneGeometry(A.w, A.h), mat(0xfbf8fa,{roughness:.95}));
   ceiling.rotation.x = Math.PI/2; ceiling.position.set(A.w/2, wallH, A.h/2); ceiling.receiveShadow = true;
@@ -206,8 +207,13 @@ function build(){
       : (f.type==='窗'||f.type==='落地窗') ? (()=>{ const g=new THREE.Group(), [s,tp]=OPENING[f.type]; addBox(g,f.w,tp-s,4,0,s+(tp-s)/2,0,mat(0x9fd3f0,{transparent:true,opacity:.35})); return g; })()
       : buildFurniture(f);
     if(!OPENING[f.type] && f.type!=='壁掛電視' && f.type!=='電腦'){ const b = furnBox(f); solids.push({x0:b.L, x1:b.R, z0:b.T, z1:b.B}); }   // 家具擋路
-    o.position.set(f.x+f.w/2, 0.5, f.y+f.d/2); o.rotation.y = -(f.rot||0)*Math.PI/180; furnGrp.add(o);
+    o.position.set(f.x+f.w/2, 0.5, f.y+f.d/2); o.rotation.y = -(f.rot||0)*Math.PI/180; o.userData.fid = f.id; furnGrp.add(o);
   });
+  const sel = edit ? edit.selected() : [], accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#e11d48';
+  furnGrp.children.forEach(o => { if(sel.includes(o.userData.fid)) world.add(new THREE.BoxHelper(o, accent)); });   // 選取外框
+  const warn = mat(0xdc2626, {transparent:true, opacity:.55, depthWrite:false});   // 尺寸提醒：地板塗淡紅
+  (edit ? edit.warnings() : []).forEach(r => { const m = new THREE.Mesh(new THREE.PlaneGeometry(Math.max(30, r.R-r.L), Math.max(30, r.B-r.T)), warn);
+    m.rotation.x = -Math.PI/2; m.position.set((r.L+r.R)/2, 1, (r.T+r.B)/2); world.add(m); });
   labelsGroup = new THREE.Group(); (L.texts||[]).forEach(t => t.t && labelsGroup.add(textLabel(t)));
   labelsGroup.visible = $('v3dLbl').checked; world.add(labelsGroup);
   const sun = scene.getObjectByName('sun'), S = Math.max(A.w,A.h)*.75;
@@ -215,19 +221,23 @@ function build(){
   Object.assign(sun.shadow.camera, {left:-S,right:S,top:S,bottom:-S,near:10,far:S*5}); sun.shadow.camera.updateProjectionMatrix();
 }
 
-/* 白色黏土人：身高約 173 cm，四肢樞紐在上端，走路時前後擺 */
+/* 白色黏土人：薑餅人輪廓（正面看）擠出成一整塊，邊緣用 bevel 做出圓潤厚度；身高約 170 cm，腳底在原點 */
 function buildMan(){
-  const m = new THREE.Group(), clay = mat(0xf3efeb,{roughness:1});
-  const part = (geo,x,y,z) => { const o = new THREE.Mesh(geo, clay); o.position.set(x,y,z); o.castShadow = true; m.add(o); return o; };
-  const limb = (r,len) => { const g = new THREE.CapsuleGeometry(r,len,4,10); g.translate(0,-len/2-r,0); return g; };
-  m.userData.limbs = [part(limb(7,66),-10,82,0), part(limb(7,66),10,82,0), part(limb(5,50),-24,145,0), part(limb(5,50),24,145,0)];   // 左腳 右腳 左手 右手
-  part(new THREE.CapsuleGeometry(16,40,4,12),0,115,0);
-  part(new THREE.SphereGeometry(11,16,12),0,162,0);
-  m.visible = false; return m;
+  const s = new THREE.Shape(), D = Math.PI/180;
+  s.moveTo(-24, 8); s.lineTo(-6, 8); s.lineTo(-3, 66); s.quadraticCurveTo(0, 72, 3, 66);   // 左腳、胯下
+  s.lineTo(6, 8); s.lineTo(24, 8); s.lineTo(18, 72); s.lineTo(18, 100);                     // 右腳、右側身
+  s.lineTo(44, 76); s.quadraticCurveTo(53, 80, 49, 91); s.lineTo(20, 120); s.lineTo(8, 124); // 右手
+  s.absarc(0, 143, 20.6, -67*D, 247*D, false);                                              // 頭
+  s.lineTo(-20, 120); s.lineTo(-49, 91); s.quadraticCurveTo(-53, 80, -44, 76); s.lineTo(-18, 100);   // 左手
+  s.lineTo(-18, 72); s.lineTo(-24, 8);
+  const g = new THREE.ExtrudeGeometry(s, {depth:14, bevelEnabled:true, bevelThickness:9, bevelSize:7, bevelSegments:6, curveSegments:18});
+  g.translate(0, 0, -7);
+  const body = new THREE.Mesh(g, mat(0xf3efeb, {roughness:1})); body.castShadow = true;
+  const m = new THREE.Group(); m.add(body); m.userData.body = body; m.visible = false; return m;
 }
-const free = (x,z) => { const r = 20, A = layout.area;
+const free = (x,z,wallsOnly) => { const r = 25, A = layout.area;   // 人偶肩寬約 50 cm
   if(x < -80 || z < -80 || x > A.w+80 || z > A.h+80) return false;
-  return !solids.some(b => x > b.x0-r && x < b.x1+r && z > b.z0-r && z < b.z1+r); };
+  return !(wallsOnly ? solids.slice(0, wallN) : solids).some(b => x > b.x0-r && x < b.x1+r && z > b.z0-r && z < b.z1+r); };
 function step(dt){
   if(!walk) return;
   const f = new THREE.Vector3(); camera.getWorldDirection(f); f.y = 0; f.normalize();
@@ -245,9 +255,8 @@ function step(dt){
     camera.position.x += dx; camera.position.z += dz; controls.target.x += dx; controls.target.z += dz;
     man.rotation.y = Math.atan2(v.x, v.z);
   }
-  phase = moving ? phase + dt*8 : 0;
-  const s = Math.sin(phase)*.5, [lL,lR,aL,aR] = man.userData.limbs;
-  lL.rotation.x = s; lR.rotation.x = -s; aL.rotation.x = -s*.8; aR.rotation.x = s*.8;
+  phase = moving ? phase + dt*9 : 0;   // 一體成形沒有關節，走路改成左右搖擺＋上下輕彈
+  const body = man.userData.body; body.rotation.z = Math.sin(phase)*.12; body.position.y = Math.abs(Math.sin(phase))*4;
 }
 function setWall(h){ wallH = h; $('v3dWall').value = h; $('v3dWallOut').textContent = h+' cm'; build(); }
 function viewPreset(v){
@@ -268,11 +277,11 @@ function viewPreset(v){
     if(!free(sx,sz) && big){ sx = big.x; sz = big.y; }
     let best = 0, room = 0;
     for(let k=0; k<8; k++){ const a = k*Math.PI/4; let d = 0;
-      while(d < 260 && free(sx+Math.sin(a)*(d+20), sz+Math.cos(a)*(d+20))) d += 20;
+      while(d < 340 && free(sx+Math.sin(a)*(d+20), sz+Math.cos(a)*(d+20), true)) d += 20;
       if(d > room){ room = d; best = a; } }
-    const dist = Math.max(80, Math.min(240, room-30));
+    const dist = Math.max(80, Math.min(330, room-30));
     man.position.set(sx, 0.5, sz); man.rotation.y = best+Math.PI;
-    P.pos = [sx+Math.sin(best)*dist, 230, sz+Math.cos(best)*dist]; P.tgt = [sx, 130, sz];
+    P.pos = [sx+Math.sin(best)*dist, 245, sz+Math.cos(best)*dist]; P.tgt = [sx, 130, sz];
   }
   controls.maxPolarAngle = v==='eye' ? Math.PI*.62 : Math.PI*.49;
   const from = {p:camera.position.clone(), t:controls.target.clone()}, to = {p:new THREE.Vector3(...P.pos), t:new THREE.Vector3(...P.tgt)};
@@ -304,16 +313,39 @@ function init(){
   controls.minDistance = 60; controls.maxDistance = 6000;
   man = buildMan(); scene.add(man);   // 不放 world，重建牆時不受影響
   const KEY = {KeyW:'w', ArrowUp:'w', KeyS:'s', ArrowDown:'s', KeyA:'a', ArrowLeft:'a', KeyD:'d', ArrowRight:'d'};
-  window.addEventListener('keydown', e => { const k = KEY[e.code]; if(!k || !walk || !$('v3d').open || e.target.tagName==='INPUT') return; keys[k] = true; e.preventDefault(); });
+  // 走路鍵只在最後點的是 3D 畫面時生效；用捕獲階段攔下，免得 W 切到畫牆、方向鍵移動選取的家具
+  document.addEventListener('pointerdown', e => { focus3d = cv.contains(e.target); }, true);
+  window.addEventListener('keydown', e => { const k = KEY[e.code]; if(!k || !walk || !running || !focus3d || e.ctrlKey || e.metaKey || e.target.tagName==='INPUT') return;
+    keys[k] = true; e.preventDefault(); e.stopImmediatePropagation(); }, true);
   window.addEventListener('keyup', e => { const k = KEY[e.code]; if(k) keys[k] = false; });
   const ray = new THREE.Raycaster(), ground = new THREE.Plane(new THREE.Vector3(0,1,0), 0);
-  let down = null;
-  cv.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
+  let down = null, drag = null;
+  const ndc = e => { const r = cv.getBoundingClientRect(); return {x:(e.clientX-r.left)/r.width*2-1, y:-(e.clientY-r.top)/r.height*2+1}; };
+  const floorAt = e => { const pt = new THREE.Vector3(); ray.setFromCamera(ndc(e), camera); return ray.ray.intersectPlane(ground, pt) ? pt : null; };
+  const pickAt = e => { if(!furnGrp) return null; ray.setFromCamera(ndc(e), camera);
+    const h = ray.intersectObjects(furnGrp.children, true).find(h => h.object.isMesh);
+    let o = h && h.object; while(o && !o.userData.fid) o = o.parent; return o ? o.userData.fid : null; };
+  // 捕獲階段先處理：點到家具就選取並拖移，並攔下 OrbitControls；點空白照常旋轉鏡頭
+  cv.addEventListener('pointerdown', e => {
+    down = [e.clientX, e.clientY];
+    if(!edit || e.button!==0) return;
+    const id = pickAt(e); if(!id) return;
+    e.stopImmediatePropagation(); e.preventDefault();
+    edit.pick(id, e.shiftKey); if(e.shiftKey) return;
+    const p0 = floorAt(e), d = edit.begin(id); if(!p0 || !d) return;
+    drag = {d, p0}; cv.setPointerCapture(e.pointerId); cv.style.cursor = 'grabbing';
+  }, true);
+  cv.addEventListener('pointermove', e => {
+    if(drag){ const p = floorAt(e); if(p) edit.move(drag.d, p.x-drag.p0.x, p.z-drag.p0.z); return; }
+    if(!e.buttons && edit) cv.style.cursor = pickAt(e) ? 'grab' : '';
+  });
+  cv.addEventListener('pointerup', e => {
+    if(drag){ edit.end(drag.d); drag = null; cv.style.cursor = 'grab'; down = null; return; }
+    if(!walk && edit && down && Math.hypot(e.clientX-down[0], e.clientY-down[1]) <= 6 && !pickAt(e)) edit.pick(null);   // 點空白取消選取
+  }, true);
   cv.addEventListener('pointerup', e => {   // 點一下（不是拖曳）地板 → 走過去
     if(!walk || !down || Math.hypot(e.clientX-down[0], e.clientY-down[1]) > 6) return;
-    const r = cv.getBoundingClientRect(), pt = new THREE.Vector3();
-    ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1, y:-(e.clientY-r.top)/r.height*2+1}, camera);
-    if(ray.ray.intersectPlane(ground, pt)) goal = pt;
+    const pt = floorAt(e); if(pt && !pickAt(e)) goal = pt;
   });
   camRay = new THREE.Raycaster();
   new ResizeObserver(resize).observe(cv);
@@ -323,7 +355,6 @@ function init(){
     if(!pending){ pending = true; requestAnimationFrame(() => { pending = false; build(); }); } };
   $('v3dLbl').onchange = e => { labelsGroup.visible = e.target.checked; };
   $('v3dCeil').onchange = e => { ceiling.visible = e.target.checked; };
-  $('v3d').addEventListener('close', e => { if(!e.target.open){ running = false; keys = {}; last = 0; } });   // close 事件是非同步的，關了馬上又開時別誤停
 }
 let camRay;
 function loop(now){
@@ -341,15 +372,29 @@ function loop(now){
   if(saved) camera.position.copy(saved);
 }
 
-/* L：目前分頁（只讀）；color(type)：平面圖同一套家具色 */
+/* L：目前分頁（只讀）；color(type)：平面圖同一套家具色；key：分頁序號，換分頁才重設鏡頭 */
+function resetCamera(L){
+  camera.position.set(L.area.w/2, 900, L.area.h*2); controls.target.set(L.area.w/2, 0, L.area.h/2); viewPreset('iso');
+}
 window.View3D = {
-  show(L, color){
+  show(L, color, key, ed){
     if(!renderer) init();
-    layout = L; colorOf = color;
-    $('v3dName').textContent = L.name || '3D 檢視';
+    layout = L; colorOf = color; edit = ed || null;
     build(); resize();
-    camera.position.set(L.area.w/2, 900, L.area.h*2); controls.target.set(L.area.w/2, 0, L.area.h/2); viewPreset('iso');
-    if(!running){ running = true; requestAnimationFrame(loop); }
+    if(key !== layoutKey){ layoutKey = key; resetCamera(L); }
+    if(!running){ running = true; last = 0; requestAnimationFrame(loop); }
+  },
+  update(L, key){   // 平面圖每次重繪都會呼叫；併成下一格重建一次
+    if(!running) return;
+    layout = L;
+    if(key !== layoutKey){ layoutKey = key; build(); resetCamera(L); return; }
+    if(!dirty){ dirty = true; requestAnimationFrame(() => { dirty = false; if(running) build(); }); }
+  },
+  hide(){ running = false; keys = {}; },
+  spot(){   // 新家具放哪：人眼時放人偶面前 120 cm，否則放鏡頭看的中心點（平面座標）
+    if(!running) return null;
+    const p = walk ? man.position.clone().add(new THREE.Vector3(Math.sin(man.rotation.y), 0, Math.cos(man.rotation.y)).multiplyScalar(120)) : controls.target;
+    const A = layout.area; return {x:Math.max(0, Math.min(A.w, p.x)), y:Math.max(0, Math.min(A.h, p.z))};
   },
 };
 })();

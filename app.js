@@ -21,8 +21,8 @@ const CUSTOM_COLOR = '#ddd6fe';
 const FIXTURES = new Set(['插座','專用插座','開關','網路孔']);
 const FIX_SOLID = new Set(['專用插座','網路孔']);   // 實心符號，與一般插座區分
 function isFixture(f){ return FIXTURES.has(f.type); }
-/* 走道檢查：開口、水電符號、離地或放桌上的東西不當障礙物，也不被檢查（否則門前、插座旁永遠紅） */
-const CLEAR_SKIP = new Set(['門','滑門','窗','落地窗','插座','專用插座','開關','網路孔','壁掛電視','電腦']);
+/* 走道檢查：開口、水電符號、離地或放桌上的東西、可推動的椅子不當障礙物，也不被檢查（否則門前、插座旁、桌邊永遠紅） */
+const CLEAR_SKIP = new Set(['門','滑門','窗','落地窗','插座','專用插座','開關','網路孔','壁掛電視','電腦','餐椅','書桌椅','辦公椅','電競椅','吧檯椅']);
 const PYEONG_CM2 = 33058;          // 1 坪 ≈ 3.3058 m² = 33058 cm²
 const WALL_THICK = 10;             // 後備牆厚（實際 = 格線值，填滿一格）
 function marginCm(){ return Math.max(60, state.grid + 20); }   // 畫布外留白，容納外牆外推
@@ -36,7 +36,7 @@ let showAreas = false;             // 顯示房間面積（不存檔）
 let showTitleBlock = true;         // 顯示圖框標題欄（不存檔，匯出時帶上）
 let roomsCache = {key:null, rooms:[]};
 let measure = null;                // 量測線 {x1,y1,x2,y2}（暫態，不存檔）
-let clearance = {on:false, min:70};// 走道檢查（不存進格局，只記在 localStorage）
+let clearance = {on:true, min:70};// 走道檢查，預設開（不存進格局，只記在 localStorage；使用者關掉後記住）
 let gapsCache = {key:null, gaps:[]};
 let clip = null;                   // 複製暫存
 let pinching = false;              // 雙指縮放中
@@ -514,6 +514,9 @@ const FRONT_RULES = [                                      // 只看正面那一
   {type:'馬桶',   min:60, msg:'馬桶前方淨空'},
   {type:'冰箱',   min:90, msg:'冰箱開門空間'},
   {type:'流理台', min:90, msg:'廚房走道'},
+  {type:'衣櫃',   min:60, msg:'衣櫃開門空間'},
+  {type:'書桌',   min:90, msg:'書桌椅子後退空間'},
+  {type:'電腦桌', min:90, msg:'電腦桌椅子後退空間'},
 ];
 const AROUND_RULES = [{type:'餐桌', min:75, msg:'餐桌旁拉椅空間'}];   // 看四周
 function doorSwingBox(f){           // 門扇掃過的 L×L 方框（旋轉後取外接框）
@@ -526,7 +529,8 @@ function doorSwingBox(f){           // 門扇掃過的 L×L 方框（旋轉後�
 function healthCheck(){
   const gaps = gapsNow(), out = [], done = new Set();
   const add = (g,txt) => { if(done.has(g.pair)) return; done.add(g.pair);
-    out.push({id:g.owner, txt, x:(g.x1+g.x2)/2, y:(g.y1+g.y2)/2}); };
+    out.push({id:g.owner, txt, x:(g.x1+g.x2)/2, y:(g.y1+g.y2)/2, g}); };
+  const typeOf = other => { const f = other.startsWith('f:') && state.furniture.find(o => 'f:'+o.id===other); return f ? f.type : ''; };
   // ① 門開啟範圍被家具擋（最具體，先報）
   state.furniture.filter(isDoor).forEach(dr => {
     const s = doorSwingBox(dr), need = dr.w*dr.w*0.15;
@@ -534,7 +538,7 @@ function healthCheck(){
       if(f.id===dr.id || CLEAR_SKIP.has(f.type) || f.rot%90!==0) return;
       const b = furnBox(f);
       const ov = Math.max(0, Math.min(s.R,b.R)-Math.max(s.L,b.L)) * Math.max(0, Math.min(s.B,b.B)-Math.max(s.T,b.T));
-      if(ov > need) out.push({id:f.id, txt:`門開啟範圍被「${f.label||f.type}」擋住`, x:(s.L+s.R)/2, y:(s.T+s.B)/2});
+      if(ov > need) out.push({id:f.id, txt:`門開啟範圍被「${f.label||f.type}」擋住`, x:(s.L+s.R)/2, y:(s.T+s.B)/2, box:s});
     });
   });
   // ② 特定家具正面淨空
@@ -550,9 +554,21 @@ function healthCheck(){
     gaps.filter(g => g.owner===f.id && g.gap>=1 && g.gap<r.min)
         .forEach(g => add(g, `${r.msg}僅 ${Math.round(g.gap)} cm（建議 ≥ ${r.min}）`));
   });
-  // ④ 一般走道
+  // ③-b 床側上下床（左右兩側，貼牆 0 cm 不報）、沙發到茶几（35–45 最順手，差太多才提醒）
+  state.furniture.forEach(f => {
+    if(f.rot%90!==0) return;
+    if(f.type.includes('床')){ const sides = f.rot%180===0 ? ['L','R'] : ['T','B'];
+      gaps.filter(g => g.owner===f.id && sides.includes(g.side) && g.gap>=1 && g.gap<60)
+          .forEach(g => add(g, `床側上下床空間僅 ${Math.round(g.gap)} cm（建議 ≥ 60）`)); }
+    if(f.type==='茶几') gaps.filter(g => g.owner===f.id && typeOf(g.other).includes('沙發')).forEach(g => {
+      if(g.gap < 30) add(g, `茶几離沙發太近，僅 ${Math.round(g.gap)} cm（建議 35–45）`);
+      else if(g.gap > 60) add(g, `茶几離沙發太遠，${Math.round(g.gap)} cm（建議 35–45）`);
+      else done.add(g.pair); });   // 距離剛好：這道縫是坐著伸腳的，不當走道
+  });
+  // ④ 一般走道（人肩寬約 50 cm，不到 60 cm 連一個人都難走）
   gaps.filter(g => g.gap>=1 && g.gap<clearance.min)
-      .forEach(g => add(g, `走道僅 ${Math.round(g.gap)} cm（建議 ≥ ${clearance.min}）`));
+      .forEach(g => add(g, g.gap < 60 ? `走道僅 ${Math.round(g.gap)} cm，一人難通過（建議 ≥ ${clearance.min}）`
+                                      : `走道僅 ${Math.round(g.gap)} cm（建議 ≥ ${clearance.min}）`));
   return out;
 }
 let healthList = [];
@@ -614,6 +630,7 @@ function render(){
   const bc = $('bgCtl'); if(bc) bc.hidden = !state.bg;
   const bo = $('bgOpacity'); if(bo && state.bg) bo.value = state.bg.opacity;
   const lbl = $('zoomLabel'); if(lbl) lbl.textContent = Math.round((fitW||view.w)/view.w*100) + '%';
+  if(viewMode!=='2d' && window.View3D) View3D.update(state, doc.active);   // 3D 跟著改（下一格才重建）
 }
 function updatePyeong(){
   const p = (state.area.w * state.area.h / PYEONG_CM2);
@@ -1141,7 +1158,8 @@ function startPaletteDrag(e, chip){
     window.removeEventListener('pointermove',mv); window.removeEventListener('pointerup',up); ghost.remove();
     const r = svg.getBoundingClientRect();
     // 沒拖動＝點一下：與 Enter 相同，加到格局中央
-    if(Math.hypot(ev.clientX-e.clientX, ev.clientY-e.clientY) < 6){ addFurniture(type, state.area.w/2, state.area.h/2); showToast('已加入 '+type); }
+    if(Math.hypot(ev.clientX-e.clientX, ev.clientY-e.clientY) < 6){ const c = (viewMode!=='2d' && window.View3D && View3D.spot()) || {x:state.area.w/2, y:state.area.h/2};   // 3D 時放在人偶面前／畫面中心
+      addFurniture(type, c.x, c.y); showToast('已加入 '+type); }
     else if(ev.clientX>=r.left && ev.clientX<=r.right && ev.clientY>=r.top && ev.clientY<=r.bottom){ const p=toSvg(ev); addFurniture(type, p.x, p.y); }
   }
   window.addEventListener('pointermove',mv); window.addEventListener('pointerup',up);
@@ -1284,22 +1302,44 @@ const loadScript = (src, done, sri) => done ? Promise.resolve() : new Promise((o
   s.onload = ok; s.onerror = () => { s.remove(); no(); }; document.head.appendChild(s);
 });
 const THREE_CDN = 'https://cdn.jsdelivr.net/npm/three@0.147.0/';
-let v3dReady = null;
-async function open3D(){
-  const dlg = $('v3d'), msg = $('v3dMsg');
-  msg.textContent = '載入 3D…'; msg.hidden = false; dlg.showModal();
+/* 3D 直接編輯：選取、復原、吸附全用 2D 同一套，3D 只負責換算座標 */
+const edit3D = {
+  selected: () => selected.filter(s => s.kind==='furniture').map(s => s.id),
+  pick(id, add){
+    if(!id) clearSel();
+    else if(add) toggleSel({kind:'furniture', id});
+    else { if(!isSel('furniture', id)) setSel([{kind:'furniture', id}]); showInsp('sel'); }
+    render();
+  },
+  begin(id){ const o = state.furniture.find(f => f.id===id); return o ? {o, prev:snapshot(), ox:o.x, oy:o.y, moved:false} : null; },
+  move(d, dx, dy){ const r = snapWithGuides(d.o, 'furniture', d.ox+dx, d.oy+dy); d.o.x = r.x; d.o.y = r.y; d.moved = true; render(); },
+  end(d){ if(d.moved){ snapToWalls(d.o); commit(d.prev); } render(); },
+  warnings: () => healthList.map(it => {   // 3D 地板要塗紅的範圍（平面座標）
+    if(it.box) return it.box;
+    const g = it.g; if(!g) return null; const w = 25;   // 縫寬方向取 50 cm 一條帶
+    return (g.side==='L'||g.side==='R') ? {L:Math.min(g.x1,g.x2), R:Math.max(g.x1,g.x2), T:g.y1-w, B:g.y1+w}
+                                        : {L:g.x1-w, R:g.x1+w, T:Math.min(g.y1,g.y2), B:Math.max(g.y1,g.y2)};
+  }).filter(Boolean),
+};
+let v3dReady = null, viewMode = '2d';   // viewMode：2d／3d／split（view 是 2D 的 viewBox，別混用）
+async function setView(v){
+  viewMode = v; document.body.dataset.view = v;
+  document.querySelectorAll('.viewsw button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view===v)));
+  const msg = $('v3dMsg'); $('v3d').hidden = v==='2d';
+  if(v==='2d'){ if(window.View3D) View3D.hide(); return; }
+  if(!window.View3D){ msg.textContent = '載入 3D…'; msg.hidden = false; }
   try{
     v3dReady = v3dReady || loadScript(THREE_CDN+'build/three.min.js', window.THREE, 'sha384-vV17nr/rMaJqmeZkFUzXLpHdQ+ME5QHKdydaqqN+3Ga39RJlNrTatJxHwGV4ml2C')
       .then(() => loadScript(THREE_CDN+'examples/js/controls/OrbitControls.js', THREE.OrbitControls, 'sha384-I0DMsfimAPIqWT8lF+oA997gRgdUi3jhidoTq3fN0zmn35smXZukD01FLnsPRU9i'))
-      .then(() => loadScript('view3d.js?v=13', window.View3D));
+      .then(() => loadScript('view3d.js?v=20', window.View3D));
     await v3dReady;
   }catch(e){
     v3dReady = null;   // 下次再按重試
-    msg.textContent = '3D 需要網路連線才能載入，請連上網路後再試。'; return;
+    msg.textContent = '3D 需要網路連線才能載入，請連上網路後再試。'; msg.hidden = false; return;
   }
-  if(!dlg.open) return;   // 載入途中已關掉，不啟動繪圖迴圈
-  try{ View3D.show(state, typeColor); msg.hidden = true; }
-  catch(e){ msg.textContent = '這個瀏覽器無法顯示 3D（WebGL 未啟用）。'; }
+  if(viewMode==='2d') return;   // 載入途中已切回 2D
+  try{ View3D.show(state, typeColor, doc.active, edit3D); msg.hidden = true; }
+  catch(e){ msg.textContent = '這個瀏覽器無法顯示 3D（WebGL 未啟用）。'; msg.hidden = false; }
 }
 
 async function copyImage(){
@@ -1396,7 +1436,8 @@ function bindUI(){
   $('clearPreset').onchange= e => { if(!e.target.value) return; clearance.min = +e.target.value; saveClearance(); syncClearInputs(); render(); };
 
   $('btnUndo').onclick = undo; $('btnRedo').onclick = redo;
-  $('btnExample').onclick = loadExample; $('btnSave').onclick = saveFile; $('btnCopy').onclick = copyImage; $('btn3D').onclick = open3D; $('v3dClose').onclick = () => $('v3d').close();
+  $('btnExample').onclick = loadExample; $('btnSave').onclick = saveFile; $('btnCopy').onclick = copyImage;
+  document.querySelectorAll('.viewsw button').forEach(b => b.onclick = () => setView(b.dataset.view));
   $('btnShare').onclick = shareLink; $('btnPrint').onclick = printPlan; $('btnLong').onclick = exportAllPNG;
   $('btnTheme').onclick = toggleTheme;
   $('btnSidebar').onclick = () => document.body.classList.toggle('sidebar-hidden');
@@ -1469,7 +1510,6 @@ function bindUI(){
 
   // 鍵盤
   window.addEventListener('keydown', e => {
-    if($('v3d').open) return;        // 3D 開著時平面圖快捷鍵全停（Esc 由 dialog 自己關）
     if(e.code==='Space' && !/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)){ spaceDown=true; svg.classList.add('mode-pan'); }
     const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName);
     if(e.key==='Escape'){
@@ -1483,6 +1523,7 @@ function bindUI(){
       const t = {v:'select', h:'pan', b:'room', w:'wall', m:'measure'}[e.key.toLowerCase()];
       if(t){ setMode(t); return; }
       if(e.key.toLowerCase()==='t'){ addText(); return; }
+      if(e.key==='3'){ setView(viewMode==='2d' ? '3d' : '2d'); return; }
     }
     if((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='z'){ e.preventDefault(); e.shiftKey?redo():undo(); return; }
     if((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='y'){ e.preventDefault(); redo(); return; }
@@ -1519,10 +1560,10 @@ function loadExample(){
   F('雙人床',0,0); F('衣櫃',280,0); T(160,235,'主臥',26);            // 床、衣櫃都靠牆（貼齊上牆內面 y=0）
   F('單人床',410,0); F('書桌',580,0); T(500,235,'次臥',24);
   F('單人床',710,0); F('衣櫃',880,0); T(800,235,'次臥',24);
-  F('沙發',0,420); F('茶几',60,520); F('電視櫃',40,760); T(100,670,'客廳',26);
+  F('沙發',0,360); F('茶几',70,490); F('電視櫃',0,760); T(100,670,'客廳',26);   // 沙發靠牆、茶几離沙發 40（建議 35–45）
   F('餐桌',420,450); T(430,590,'餐廳',22);
   F('流理台',700,420,90); F('冰箱',750,650,180); T(700,590,'廚房',20); // 開放式廚房，不設門；冰箱轉 180 讓開門朝廚房內
-  F('浴缸',830,360); F('馬桶',830,740,180); T(870,480,'衛浴',20);      // 浴缸貼左上牆面；馬桶正面朝室內
+  F('浴缸',830,360); L.furniture[L.furniture.length-1].w=170; F('馬桶',830,740,180); T(870,480,'衛浴',20);   // 浴缸做滿 170 寬兩側貼牆；馬桶正面朝室內
   F('門',150,350,0,3); F('門',440,350,0,3); F('門',720,350,0,3);   // 門厚度貼齊牆面，開向房內空地不擋家具
   F('門',780,645,90,3); F('門',300,790,0,3);                        // 衛浴門開向客廳、前門
   const Win=(type,x,y,w,rot)=>{ F(type,x,y,rot); if(w) L.furniture[L.furniture.length-1].w=w; };   // 窗貼外牆內面；轉 90° 時 x,y 是未旋轉的左上角
