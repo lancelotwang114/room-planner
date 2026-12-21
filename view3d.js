@@ -19,7 +19,8 @@ function furnBox(f){
   return {L, R:L+fw, T, B:T+fh};
 }
 
-let renderer, scene, camera, controls, world, labelsGroup, layout, colorOf, running = false, tween = null, wallH = 120;
+let man, walk = false, keys = {}, goal = null, phase = 0, last = 0, solids = [], wallGrp, furnGrp;
+let renderer, scene, camera, controls, world, labelsGroup, ceiling, cutH = null, layout, colorOf, running = false, tween = null, wallH = 120;
 const MAT = {};
 function mat(hex, opts){ const k = hex+JSON.stringify(opts||{}); return MAT[k] || (MAT[k] = new THREE.MeshStandardMaterial(Object.assign({color:hex, roughness:.85}, opts))); }
 let edgeLine, wallMat, cutMat;
@@ -137,9 +138,11 @@ function buildWalls(L, H){
   const ops = L.furniture.filter(f => OPENING[f.type] && f.rot%90===0).map(f => Object.assign({f}, furnBox(f)));
   const used = new Set(), mats = [wallMat,wallMat,cutMat,wallMat,wallMat,wallMat];
   const glass = mat(0x9fd3f0,{transparent:true, opacity:.35, roughness:.1, metalness:.1});
+  solids = [];   // 走路碰撞用：離地 100 cm 以下的牆段（窗台算，門洞上方過樑不算），家具在 build() 補上
   const seg = (a0, a1, y0, y1, vert, c) => {
     const len = a1-a0, h = Math.min(y1,H)-y0; if(len<=0.5 || h<=0.5) return;
     const mid = (a0+a1)/2;
+    if(y0 < 100) solids.push(vert ? {x0:c-t/2, x1:c+t/2, z0:a0, z1:a1} : {x0:a0, x1:a1, z0:c-t/2, z1:c+t/2});
     addBox(grp, vert?t:len, h, vert?len:t, vert?c:mid, y0+h/2, vert?mid:c, mats);
   };
   L.walls.forEach(wl => {
@@ -170,6 +173,7 @@ function buildWalls(L, H){
     seg(cur, a1, 0, H, vert, c);
   });
   L.furniture.filter(f => f.type==='柱子').forEach(f => { const b = furnBox(f);   // 柱子跟牆切到同一高度
+    solids.push({x0:b.L, x1:b.R, z0:b.T, z1:b.B});
     addBox(grp, b.R-b.L, H, b.B-b.T, (b.L+b.R)/2, H/2, (b.T+b.B)/2, mats); });
   return {grp, used};
 }
@@ -189,14 +193,20 @@ function build(){
   const L = layout, A = L.area;
   const base = new THREE.Mesh(new THREE.BoxGeometry(A.w+160, 6, A.h+160), mat(0xece4e8)); base.position.set(A.w/2,-3.5,A.h/2); base.receiveShadow = true; world.add(base);
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(A.w, A.h), mat(0xe2cfb3,{roughness:.75})); floor.rotation.x = -Math.PI/2; floor.position.set(A.w/2,0.2,A.h/2); floor.receiveShadow = true; world.add(floor);
-  const {grp, used} = buildWalls(L, wallH); world.add(grp);
+  const {grp, used} = buildWalls(L, wallH); world.add(grp); wallGrp = grp;
+  // 天花板只朝下單面：從外面俯視看不到，進到人眼視角抬頭才看得到；不投影，免得整屋變暗
+  ceiling = new THREE.Mesh(new THREE.PlaneGeometry(A.w, A.h), mat(0xfbf8fa,{roughness:.95}));
+  ceiling.rotation.x = Math.PI/2; ceiling.position.set(A.w/2, wallH, A.h/2); ceiling.receiveShadow = true;
+  ceiling.visible = $('v3dCeil').checked; world.add(ceiling);
+  furnGrp = new THREE.Group(); world.add(furnGrp);
   L.furniture.forEach(f => {
     if(FIXTURES.has(f.type) || f.type==='柱子') return;
     if((f.type==='窗'||f.type==='落地窗') && used.has(f.id)) return;
     const o = (f.type==='門'||f.type==='滑門') ? buildDoor(f)
       : (f.type==='窗'||f.type==='落地窗') ? (()=>{ const g=new THREE.Group(), [s,tp]=OPENING[f.type]; addBox(g,f.w,tp-s,4,0,s+(tp-s)/2,0,mat(0x9fd3f0,{transparent:true,opacity:.35})); return g; })()
       : buildFurniture(f);
-    o.position.set(f.x+f.w/2, 0.5, f.y+f.d/2); o.rotation.y = -(f.rot||0)*Math.PI/180; world.add(o);
+    if(!OPENING[f.type] && f.type!=='壁掛電視' && f.type!=='電腦'){ const b = furnBox(f); solids.push({x0:b.L, x1:b.R, z0:b.T, z1:b.B}); }   // 家具擋路
+    o.position.set(f.x+f.w/2, 0.5, f.y+f.d/2); o.rotation.y = -(f.rot||0)*Math.PI/180; furnGrp.add(o);
   });
   labelsGroup = new THREE.Group(); (L.texts||[]).forEach(t => t.t && labelsGroup.add(textLabel(t)));
   labelsGroup.visible = $('v3dLbl').checked; world.add(labelsGroup);
@@ -205,22 +215,72 @@ function build(){
   Object.assign(sun.shadow.camera, {left:-S,right:S,top:S,bottom:-S,near:10,far:S*5}); sun.shadow.camera.updateProjectionMatrix();
 }
 
+/* 白色黏土人：身高約 173 cm，四肢樞紐在上端，走路時前後擺 */
+function buildMan(){
+  const m = new THREE.Group(), clay = mat(0xf3efeb,{roughness:1});
+  const part = (geo,x,y,z) => { const o = new THREE.Mesh(geo, clay); o.position.set(x,y,z); o.castShadow = true; m.add(o); return o; };
+  const limb = (r,len) => { const g = new THREE.CapsuleGeometry(r,len,4,10); g.translate(0,-len/2-r,0); return g; };
+  m.userData.limbs = [part(limb(7,66),-10,82,0), part(limb(7,66),10,82,0), part(limb(5,50),-24,145,0), part(limb(5,50),24,145,0)];   // 左腳 右腳 左手 右手
+  part(new THREE.CapsuleGeometry(16,40,4,12),0,115,0);
+  part(new THREE.SphereGeometry(11,16,12),0,162,0);
+  m.visible = false; return m;
+}
+const free = (x,z) => { const r = 20, A = layout.area;
+  if(x < -80 || z < -80 || x > A.w+80 || z > A.h+80) return false;
+  return !solids.some(b => x > b.x0-r && x < b.x1+r && z > b.z0-r && z < b.z1+r); };
+function step(dt){
+  if(!walk) return;
+  const f = new THREE.Vector3(); camera.getWorldDirection(f); f.y = 0; f.normalize();
+  const r = new THREE.Vector3(-f.z, 0, f.x), v = new THREE.Vector3(), p = man.position;
+  if(keys.w) v.add(f); if(keys.s) v.sub(f); if(keys.d) v.add(r); if(keys.a) v.sub(r);
+  if(v.lengthSq()) goal = null;
+  else if(goal){ v.set(goal.x-p.x, 0, goal.z-p.z); if(v.length() < 8){ goal = null; v.set(0,0,0); } }
+  const moving = v.lengthSq() > 0;
+  if(moving){
+    v.normalize().multiplyScalar(140*dt);   // 步行 140 cm/s
+    const ox = p.x, oz = p.z, stuck = !free(p.x, p.z);   // 起點卡在家具裡時放行，讓人走出來
+    if(stuck || free(p.x+v.x, p.z)) p.x += v.x;      // 分軸檢查，貼牆時可沿牆滑
+    if(stuck || free(p.x, p.z+v.z)) p.z += v.z;
+    const dx = p.x-ox, dz = p.z-oz; if(!dx && !dz) goal = null;
+    camera.position.x += dx; camera.position.z += dz; controls.target.x += dx; controls.target.z += dz;
+    man.rotation.y = Math.atan2(v.x, v.z);
+  }
+  phase = moving ? phase + dt*8 : 0;
+  const s = Math.sin(phase)*.5, [lL,lR,aL,aR] = man.userData.limbs;
+  lL.rotation.x = s; lR.rotation.x = -s; aL.rotation.x = -s*.8; aR.rotation.x = s*.8;
+}
+function setWall(h){ wallH = h; $('v3dWall').value = h; $('v3dWallOut').textContent = h+' cm'; build(); }
 function viewPreset(v){
+  // 人眼要真實牆高（260 cm，含天花板）；離開人眼時還原原本的剖切高度
+  if(v==='eye' && wallH < 240){ cutH = wallH; setWall(260); }
+  else if(v!=='eye' && cutH!==null){ setWall(cutH); cutH = null; }
   const A = layout.area, cx = A.w/2, cz = A.h/2, R = Math.max(A.w,A.h) * Math.max(1, 1.05/camera.aspect);   // 直向窄螢幕拉遠，左右才放得下
   // 人眼：站在「客廳」文字旁（沒有就挑字最大的），看向格局中央
   const texts = layout.texts||[], big = texts.find(t => (t.t||'').includes('客廳')) || texts.slice().sort((a,b)=>(b.size||0)-(a.size||0))[0];
-  const P = {
+  const P = Object.assign({}, {
     iso: {pos:[cx+R*.72, R*.9, cz+R*1.1], tgt:[cx,0,cz]},
     top: {pos:[cx, R*1.35, cz+0.01], tgt:[cx,0,cz]},
-    eye: big ? {pos:[big.x+40, 160, big.y+60], tgt:[cx, 110, cz]} : {pos:[cx, 160, A.h*.9], tgt:[cx,110,cz]},
-  }[v];
+    eye: {pos:[0,0,0], tgt:[0,0,0]},
+  }[v]);
+  walk = v==='eye'; man.visible = walk; goal = null; keys = {};
+  if(walk){   // 人站在客廳；鏡頭放在身邊最空的方向（不被牆擋），人背對鏡頭
+    let sx = big ? big.x+(cx-big.x)*.35 : cx, sz = big ? big.y+(cz-big.y)*.35 : cz;   // 從客廳往中央走一點，離開牆角
+    if(!free(sx,sz) && big){ sx = big.x; sz = big.y; }
+    let best = 0, room = 0;
+    for(let k=0; k<8; k++){ const a = k*Math.PI/4; let d = 0;
+      while(d < 260 && free(sx+Math.sin(a)*(d+20), sz+Math.cos(a)*(d+20))) d += 20;
+      if(d > room){ room = d; best = a; } }
+    const dist = Math.max(80, Math.min(240, room-30));
+    man.position.set(sx, 0.5, sz); man.rotation.y = best+Math.PI;
+    P.pos = [sx+Math.sin(best)*dist, 230, sz+Math.cos(best)*dist]; P.tgt = [sx, 130, sz];
+  }
   controls.maxPolarAngle = v==='eye' ? Math.PI*.62 : Math.PI*.49;
   const from = {p:camera.position.clone(), t:controls.target.clone()}, to = {p:new THREE.Vector3(...P.pos), t:new THREE.Vector3(...P.tgt)};
   const dur = matchMedia('(prefers-reduced-motion:reduce)').matches ? 0 : 650, t0 = performance.now();
   tween = now => { const k = dur ? Math.min(1,(now-t0)/dur) : 1, e = 1-Math.pow(1-k,3);
     camera.position.lerpVectors(from.p, to.p, e); controls.target.lerpVectors(from.t, to.t, e); if(k>=1) tween = null; };
   document.querySelectorAll('#v3d .views button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v===v)));
-  $('v3dHint').textContent = v==='eye' ? '眼高 160 cm・拖曳環顧・滾輪前後移動' : '拖曳旋轉・滾輪或雙指縮放・右鍵拖曳平移';
+  $('v3dHint').textContent = v==='eye' ? 'WASD／方向鍵走路・點地板走過去・拖曳環顧' : '拖曳旋轉・滾輪或雙指縮放・右鍵拖曳平移';
 }
 
 function resize(){
@@ -242,15 +302,44 @@ function init(){
   scene.add(sun); scene.add(sun.target);
   controls = new THREE.OrbitControls(camera, cv); controls.enableDamping = true; controls.dampingFactor = .08; controls.screenSpacePanning = true;
   controls.minDistance = 60; controls.maxDistance = 6000;
+  man = buildMan(); scene.add(man);   // 不放 world，重建牆時不受影響
+  const KEY = {KeyW:'w', ArrowUp:'w', KeyS:'s', ArrowDown:'s', KeyA:'a', ArrowLeft:'a', KeyD:'d', ArrowRight:'d'};
+  window.addEventListener('keydown', e => { const k = KEY[e.code]; if(!k || !walk || !$('v3d').open || e.target.tagName==='INPUT') return; keys[k] = true; e.preventDefault(); });
+  window.addEventListener('keyup', e => { const k = KEY[e.code]; if(k) keys[k] = false; });
+  const ray = new THREE.Raycaster(), ground = new THREE.Plane(new THREE.Vector3(0,1,0), 0);
+  let down = null;
+  cv.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
+  cv.addEventListener('pointerup', e => {   // 點一下（不是拖曳）地板 → 走過去
+    if(!walk || !down || Math.hypot(e.clientX-down[0], e.clientY-down[1]) > 6) return;
+    const r = cv.getBoundingClientRect(), pt = new THREE.Vector3();
+    ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1, y:-(e.clientY-r.top)/r.height*2+1}, camera);
+    if(ray.ray.intersectPlane(ground, pt)) goal = pt;
+  });
+  camRay = new THREE.Raycaster();
   new ResizeObserver(resize).observe(cv);
   document.querySelectorAll('#v3d .views button').forEach(b => b.onclick = () => viewPreset(b.dataset.v));
   let pending = false;   // 拖滑桿時一個畫格最多重建一次
-  $('v3dWall').oninput = e => { wallH = +e.target.value; $('v3dWallOut').textContent = wallH+' cm';
+  $('v3dWall').oninput = e => { wallH = +e.target.value; cutH = null; $('v3dWallOut').textContent = wallH+' cm';
     if(!pending){ pending = true; requestAnimationFrame(() => { pending = false; build(); }); } };
   $('v3dLbl').onchange = e => { labelsGroup.visible = e.target.checked; };
-  $('v3d').addEventListener('close', e => { if(!e.target.open) running = false; });   // close 事件是非同步的，關了馬上又開時別誤停
+  $('v3dCeil').onchange = e => { ceiling.visible = e.target.checked; };
+  $('v3d').addEventListener('close', e => { if(!e.target.open){ running = false; keys = {}; last = 0; } });   // close 事件是非同步的，關了馬上又開時別誤停
 }
-function loop(now){ if(!running) return; requestAnimationFrame(loop); if(tween) tween(now); controls.update(); renderer.render(scene, camera); }
+let camRay;
+function loop(now){
+  if(!running) return; requestAnimationFrame(loop);
+  const dt = Math.min(.05, (now-(last||now))/1000); last = now;
+  step(dt); if(tween) tween(now); controls.update();
+  let saved = null;
+  if(walk){   // 鏡頭被牆或家具（含門扇）擋住時，這一格先拉到牆前面再畫（不改 controls 記住的距離）
+    const t = controls.target, d = camera.position.clone().sub(t), len = d.length(); d.normalize();
+    camRay.set(t, d); camRay.far = len;
+    const hit = camRay.intersectObjects([wallGrp, furnGrp], true).find(h => h.object.isMesh && !h.object.material.transparent);
+    if(hit){ saved = camera.position.clone(); camera.position.copy(t).addScaledVector(d, Math.max(20, hit.distance-15)); }
+  }
+  renderer.render(scene, camera);
+  if(saved) camera.position.copy(saved);
+}
 
 /* L：目前分頁（只讀）；color(type)：平面圖同一套家具色 */
 window.View3D = {

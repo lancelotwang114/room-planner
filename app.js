@@ -1291,7 +1291,7 @@ async function open3D(){
   try{
     v3dReady = v3dReady || loadScript(THREE_CDN+'build/three.min.js', window.THREE, 'sha384-vV17nr/rMaJqmeZkFUzXLpHdQ+ME5QHKdydaqqN+3Ga39RJlNrTatJxHwGV4ml2C')
       .then(() => loadScript(THREE_CDN+'examples/js/controls/OrbitControls.js', THREE.OrbitControls, 'sha384-I0DMsfimAPIqWT8lF+oA997gRgdUi3jhidoTq3fN0zmn35smXZukD01FLnsPRU9i'))
-      .then(() => loadScript('view3d.js?v=7', window.View3D));
+      .then(() => loadScript('view3d.js?v=13', window.View3D));
     await v3dReady;
   }catch(e){
     v3dReady = null;   // 下次再按重試
@@ -1525,6 +1525,9 @@ function loadExample(){
   F('浴缸',830,360); F('馬桶',830,740,180); T(870,480,'衛浴',20);      // 浴缸貼左上牆面；馬桶正面朝室內
   F('門',150,350,0,3); F('門',440,350,0,3); F('門',720,350,0,3);   // 門厚度貼齊牆面，開向房內空地不擋家具
   F('門',780,645,90,3); F('門',300,790,0,3);                        // 衛浴門開向客廳、前門
+  const Win=(type,x,y,w,rot)=>{ F(type,x,y,rot); if(w) L.furniture[L.furniture.length-1].w=w; };   // 窗貼外牆內面；轉 90° 時 x,y 是未旋轉的左上角
+  Win('窗',155,0); Win('窗',500,0,80); Win('窗',935,205,0,90);       // 三間臥室
+  Win('落地窗',-95,635,0,90); Win('窗',715,790,90); Win('窗',955,615,80,90);   // 客廳、廚房、衛浴
   if(empty){ doc.tabs[doc.active]=L; setActive(doc.active); } else { doc.tabs.push(L); setActive(doc.tabs.length-1); }
   fixIds(); clearSel(); fitView();
   commit(prev); render(); renderTabs(); renderCatalog(); syncInputs(); showToast('已新增「'+name+'」分頁');
