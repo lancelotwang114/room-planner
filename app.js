@@ -5,9 +5,10 @@
 /* ---------- 內建家具目錄（台灣常見預設 寬×深 cm） ---------- */
 const CATALOG = [
   {cat:'床',   color:'#c7d2fe', items:[['單人床',90,190],['雙人床',152,190],['加大雙人床',182,190]]},
-  {cat:'客廳', color:'#bbf7d0', items:[['沙發',200,90],['單人沙發',90,85],['L型沙發',250,160],['茶几',120,60],['邊桌',45,45],['電視櫃',150,40]]},
-  {cat:'餐廚', color:'#fed7aa', items:[['餐桌',120,80],['餐椅',45,50],['冰箱',70,70],['流理台',180,60]]},
+  {cat:'客廳', color:'#bbf7d0', items:[['沙發',200,90],['單人沙發',90,85],['L型沙發',250,160],['茶几',120,60],['邊桌',45,45],['扶手椅',75,75],['電視櫃',150,40],['壁掛電視',120,8]]},
+  {cat:'餐廚', color:'#fed7aa', items:[['餐桌',120,80],['餐椅',45,50],['吧檯椅',40,40],['冰箱',70,70],['流理台',180,60]]},
   {cat:'收納', color:'#fde68a', items:[['衣櫃',120,60],['書桌',120,60],['書桌椅',55,55],['書櫃',80,30],['鞋櫃',90,35],['斗櫃',80,45],['化妝台',100,45]]},
+  {cat:'書房', color:'#fbcfe8', items:[['電腦桌',140,70],['電腦',60,40],['辦公椅',60,60],['電競椅',65,65]]},
   {cat:'衛浴', color:'#a5f3fc', items:[['馬桶',40,60],['浴缸',160,75],['淋浴間',90,90],['洗手台',60,45],['洗衣機',60,65]]},
   {cat:'開口', color:'#e5e7eb', items:[['門',90,10],['滑門',150,10],['窗',120,10],['落地窗',200,10]]},
   {cat:'結構', color:'#cbd5e1', items:[['柱子',30,30]]},
@@ -20,8 +21,8 @@ const CUSTOM_COLOR = '#ddd6fe';
 const FIXTURES = new Set(['插座','專用插座','開關','網路孔']);
 const FIX_SOLID = new Set(['專用插座','網路孔']);   // 實心符號，與一般插座區分
 function isFixture(f){ return FIXTURES.has(f.type); }
-/* 走道檢查：開口與水電符號不當障礙物，也不被檢查（否則門前、插座旁永遠紅） */
-const CLEAR_SKIP = new Set(['門','滑門','窗','落地窗','插座','專用插座','開關','網路孔']);
+/* 走道檢查：開口、水電符號、離地或放桌上的東西不當障礙物，也不被檢查（否則門前、插座旁永遠紅） */
+const CLEAR_SKIP = new Set(['門','滑門','窗','落地窗','插座','專用插座','開關','網路孔','壁掛電視','電腦']);
 const PYEONG_CM2 = 33058;          // 1 坪 ≈ 3.3058 m² = 33058 cm²
 const WALL_THICK = 10;             // 後備牆厚（實際 = 格線值，填滿一格）
 function marginCm(){ return Math.max(60, state.grid + 20); }   // 畫布外留白，容納外牆外推
@@ -252,7 +253,7 @@ const bed = (x,y,w,d,dbl) => {
 const sofa = (x,y,w,d) => {
   const back=d*0.26, arm=w*0.07;
   let s=`<rect x="${x+arm}" y="${y+back}" width="${w-2*arm}" height="${d-back-d*0.05}" rx="${Math.min(w,d)*0.06}"/>`;
-  const n=Math.max(2,Math.round((w-2*arm)/65));
+  const n=Math.max(1,Math.round((w-2*arm)/65));
   for(let i=1;i<n;i++){const cx=x+arm+(w-2*arm)*i/n; s+=`<line x1="${cx}" y1="${y+back}" x2="${cx}" y2="${y+d*0.93}"/>`;}
   return s;
 };
@@ -276,7 +277,7 @@ const slide = (x,y,w,d) => {
 const column = (x,y,w,d) => `<line x1="${x}" y1="${y}" x2="${x+w}" y2="${y+d}"/><line x1="${x+w}" y1="${y}" x2="${x}" y2="${y+d}"/>`;
 const GLYPH = {
   '單人床':(x,y,w,d)=>bed(x,y,w,d,false), '雙人床':(x,y,w,d)=>bed(x,y,w,d,true), '加大雙人床':(x,y,w,d)=>bed(x,y,w,d,true),
-  '沙發':sofa, '單人沙發':sofa, '茶几':table, '邊桌':table, '電視櫃':cabinet,
+  '沙發':sofa, '單人沙發':sofa, '扶手椅':sofa, '壁掛電視':win, '電腦桌':table, '茶几':table, '邊桌':table, '電視櫃':cabinet,
   '餐桌':table, '冰箱':fridge, '流理台':counter,
   '衣櫃':wardrobe, '書桌':table, '書櫃':shelf, '鞋櫃':cabinet, '斗櫃':cabinet, '化妝台':table,
   '馬桶':toilet, '浴缸':bath, '洗手台':counter, '窗':win, '落地窗':winTall, '滑門':slide, '柱子':column,
@@ -1139,7 +1140,9 @@ function startPaletteDrag(e, chip){
   function up(ev){
     window.removeEventListener('pointermove',mv); window.removeEventListener('pointerup',up); ghost.remove();
     const r = svg.getBoundingClientRect();
-    if(ev.clientX>=r.left && ev.clientX<=r.right && ev.clientY>=r.top && ev.clientY<=r.bottom){ const p=toSvg(ev); addFurniture(type, p.x, p.y); }
+    // 沒拖動＝點一下：與 Enter 相同，加到格局中央
+    if(Math.hypot(ev.clientX-e.clientX, ev.clientY-e.clientY) < 6){ addFurniture(type, state.area.w/2, state.area.h/2); showToast('已加入 '+type); }
+    else if(ev.clientX>=r.left && ev.clientX<=r.right && ev.clientY>=r.top && ev.clientY<=r.bottom){ const p=toSvg(ev); addFurniture(type, p.x, p.y); }
   }
   window.addEventListener('pointermove',mv); window.addEventListener('pointerup',up);
 }

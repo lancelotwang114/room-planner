@@ -36,6 +36,8 @@ eq('門檻 60 不觸發', checkClearance([F('a','餐桌',215,0,120,80)], [], are
 
 // 5) 水電符號不當障礙物、也不被檢查
 eq('插座不參與檢查', checkClearance([F('a','插座',150,0,15,8)], [], area, grid, 70).length, 0);
+{ const v = checkClearance([F('a','衣櫃',0,0,100,60), F('t','壁掛電視',110,0,20,8), F('b','書桌',140,0,100,60)], [], area, grid, 70);
+  eq('壁掛電視不切斷走道', v[0] && Math.round(v[0].gap), 40); }
 { const v = checkClearance([F('a','衣櫃',0,0,100,60), F('p','插座',120,0,15,8), F('b','書桌',140,0,100,60)], [], area, grid, 70);
   eq('插座不切斷走道', v.length, 1);
   eq('插座不影響讀數', v[0] && Math.round(v[0].gap), 40); }
