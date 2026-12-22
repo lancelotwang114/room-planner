@@ -1,5 +1,5 @@
 'use strict';
-/* 3D 檢視（只看不改）。按「3D」時才由 app.js 載入本檔與 three.js，平時不影響開啟速度。
+/* 3D 檢視（預設只看，按「編輯」才能拖家具）。按「3D」時才由 app.js 載入本檔與 three.js，平時不影響開啟速度。
    座標：平面 x → 3D x、平面 y → 3D z、y 軸朝上；單位沿用公分。包在 IIFE 裡，避免與 app.js 的全域名稱衝突。 */
 (function(){
 const OPENING = {'門':[0,210], '滑門':[0,210], '窗':[90,210], '落地窗':[0,230]};   // [窗台, 頂] cm
@@ -20,7 +20,7 @@ function furnBox(f){
 }
 
 let wallN = 0, focus3d = false, layoutKey = null, dirty = false, edit = null;
-let man, walk = false, keys = {}, goal = null, phase = 0, last = 0, solids = [], wallGrp, furnGrp;
+let man, walk = false, keys = {}, goal = null, phase = 0, gait = 0, last = 0, solids = [], wallGrp, furnGrp;
 let renderer, scene, camera, controls, world, labelsGroup, ceiling, cutH = null, layout, colorOf, running = false, tween = null, wallH = 120;
 const MAT = {};
 function mat(hex, opts){ const k = hex+JSON.stringify(opts||{}); return MAT[k] || (MAT[k] = new THREE.MeshStandardMaterial(Object.assign({color:hex, roughness:.85}, opts))); }
@@ -221,19 +221,36 @@ function build(){
   Object.assign(sun.shadow.camera, {left:-S,right:S,top:S,bottom:-S,near:10,far:S*5}); sun.shadow.camera.updateProjectionMatrix();
 }
 
-/* 白色黏土人：薑餅人輪廓（正面看）擠出成一整塊，邊緣用 bevel 做出圓潤厚度；身高約 170 cm，腳底在原點 */
+/* 白色黏土人：一般人體比例，身高約 170 cm，腳底在原點、面向 +z。關節處兩段同心同半徑，看起來仍是一整塊 */
+const HIP = 88, THIGH = 42, SHIN = 39;   // 髖高＝大腿＋小腿＋腳踝離地 7
 function buildMan(){
-  const s = new THREE.Shape(), D = Math.PI/180;
-  s.moveTo(-24, 8); s.lineTo(-6, 8); s.lineTo(-3, 66); s.quadraticCurveTo(0, 72, 3, 66);   // 左腳、胯下
-  s.lineTo(6, 8); s.lineTo(24, 8); s.lineTo(18, 72); s.lineTo(18, 100);                     // 右腳、右側身
-  s.lineTo(44, 76); s.quadraticCurveTo(53, 80, 49, 91); s.lineTo(20, 120); s.lineTo(8, 124); // 右手
-  s.absarc(0, 143, 20.6, -67*D, 247*D, false);                                              // 頭
-  s.lineTo(-20, 120); s.lineTo(-49, 91); s.quadraticCurveTo(-53, 80, -44, 76); s.lineTo(-18, 100);   // 左手
-  s.lineTo(-18, 72); s.lineTo(-24, 8);
-  const g = new THREE.ExtrudeGeometry(s, {depth:14, bevelEnabled:true, bevelThickness:9, bevelSize:7, bevelSegments:6, curveSegments:18});
-  g.translate(0, 0, -7);
-  const body = new THREE.Mesh(g, mat(0xf3efeb, {roughness:1})); body.castShadow = true;
-  const m = new THREE.Group(); m.add(body); m.userData.body = body; m.visible = false; return m;
+  const clay = mat(0xf3efeb, {roughness:1}), V = (x,y) => new THREE.Vector2(x,y);
+  const add = (parent, geo, x, y, z) => { const o = new THREE.Mesh(geo, clay); o.position.set(x,y,z); o.castShadow = true; parent.add(o); return o; };
+  const joint = (parent, x, y, z) => { const o = new THREE.Group(); o.position.set(x,y,z); parent.add(o); return o; };
+  const limb = (r0, r1, len) => { const p = [];   // 上粗下細的膠囊：頂端球心在原點，往下 len
+    for(let k=0;k<=8;k++){ const a = -Math.PI/2 + k*Math.PI/16; p.push(V(r1*Math.cos(a), -len+r1*Math.sin(a))); }
+    for(let k=0;k<=8;k++){ const a = k*Math.PI/16; p.push(V(r0*Math.cos(a), r0*Math.sin(a))); }
+    return new THREE.LatheGeometry(p, 20); };
+  const ball = (x,y,z) => new THREE.SphereGeometry(1, 24, 18).scale(x,y,z);
+  const m = new THREE.Group(), body = joint(m, 0, HIP, 0), chest = joint(body, 0, 0, 0);
+  const side = [[0,-10],[9,-9],[15,-3],[16.5,4],[14.5,14],[14,22],[16.5,34],[18.5,44],[17,51],[11,56],[6,59],[5.2,64],[5,70]].map(p => V(...p));
+  add(chest, new THREE.LatheGeometry(new THREE.SplineCurve(side).getPoints(40).map(p => V(Math.max(0,p.x), p.y)), 28).scale(1,1,.64), 0, 0, 0);   // 骨盆到脖子
+  add(chest, ball(8.6,11.5,10), 0, 71, 1.5);   // 頭
+  const legs = [-1,1].map(s => { const hip = joint(body, s*8.5, 0, 0); add(hip, limb(8.6,6,THIGH), 0,0,0);
+    const knee = joint(hip, 0, -THIGH, 0); add(knee, limb(6,3.8,SHIN), 0,0,0);
+    const foot = joint(knee, 0, -SHIN, 0); add(foot, ball(4.6,4,12.5), 0, -3, 6); return {hip, knee, foot}; });
+  const arms = [-1,1].map(s => { const sh = joint(chest, s*18.5, 48, 0); sh.rotation.z = s*.1; add(sh, limb(5.4,4,28), 0,0,0);
+    const elbow = joint(sh, 0, -28, 0); add(elbow, limb(4,2.9,24), 0,0,0); add(elbow, ball(2.8,7,4), 0, -30, 0); return {sh, elbow}; });
+  m.userData = {body, chest, legs, arms}; m.visible = false; return m;
+}
+/* 走路姿勢：phase 一圈＝左右各一步；amt 0 站立～1 走動。每格算出支撐腳高度把身體放低，腳才不會浮空或穿地 */
+function pose(phase, amt){
+  const {body, chest, legs, arms} = man.userData; let reach = 0;
+  legs.forEach((g,i) => { const p = phase + i*Math.PI, h = -Math.sin(p)*.42*amt, k = (.08 + Math.max(0, Math.cos(p))*.85)*amt;   // 腿往前擺時屈膝
+    g.hip.rotation.x = h; g.knee.rotation.x = k; g.foot.rotation.x = -(h+k)*.8;
+    reach = Math.max(reach, THIGH*Math.cos(h) + SHIN*Math.cos(h+k)); });
+  arms.forEach((a,i) => { const s = Math.sin(phase + i*Math.PI); a.sh.rotation.x = s*.42*amt; a.elbow.rotation.x = -.12 - (.2 - s*.15)*amt; });   // 手與同側腳反向
+  body.position.y = reach + HIP-THIGH-SHIN; chest.rotation.set(.04*amt, Math.sin(phase)*.1*amt, 0);
 }
 const free = (x,z,wallsOnly) => { const r = 25, A = layout.area;   // 人偶肩寬約 50 cm
   if(x < -80 || z < -80 || x > A.w+80 || z > A.h+80) return false;
@@ -255,8 +272,8 @@ function step(dt){
     camera.position.x += dx; camera.position.z += dz; controls.target.x += dx; controls.target.z += dz;
     man.rotation.y = Math.atan2(v.x, v.z);
   }
-  phase = moving ? phase + dt*9 : 0;   // 一體成形沒有關節，走路改成左右搖擺＋上下輕彈
-  const body = man.userData.body; body.rotation.z = Math.sin(phase)*.12; body.position.y = Math.abs(Math.sin(phase))*4;
+  if(moving) phase += dt*6.4;   // 步幅約 70 cm，對上 140 cm/s，腳不會打滑
+  gait += ((moving?1:0)-gait)*Math.min(1, dt*10); pose(phase, gait);   // 起步與停下漸變
 }
 function setWall(h){ wallH = h; $('v3dWall').value = h; $('v3dWallOut').textContent = h+' cm'; build(); }
 function viewPreset(v){
@@ -289,7 +306,12 @@ function viewPreset(v){
   tween = now => { const k = dur ? Math.min(1,(now-t0)/dur) : 1, e = 1-Math.pow(1-k,3);
     camera.position.lerpVectors(from.p, to.p, e); controls.target.lerpVectors(from.t, to.t, e); if(k>=1) tween = null; };
   document.querySelectorAll('#v3d .views button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v===v)));
-  $('v3dHint').textContent = v==='eye' ? 'WASD／方向鍵走路・點地板走過去・拖曳環顧' : '拖曳旋轉・滾輪或雙指縮放・右鍵拖曳平移';
+  syncEdit();
+}
+const editing = () => !!(edit && edit.on);
+function syncEdit(){   // 編輯鈕與提示文字
+  $('v3dEdit').setAttribute('aria-pressed', String(editing())); $('v3dCanvas').style.cursor = '';
+  $('v3dHint').textContent = (editing() ? '編輯中：拖家具移動・' : '') + (walk ? 'WASD／方向鍵走路・點地板走過去・拖曳環顧' : '拖曳旋轉・滾輪或雙指縮放・右鍵拖曳平移');
 }
 
 function resize(){
@@ -325,11 +347,11 @@ function init(){
   const pickAt = e => { if(!furnGrp) return null; ray.setFromCamera(ndc(e), camera);
     const h = ray.intersectObjects([wallGrp, furnGrp], true).find(h => h.object.isMesh);   // 先打到牆就不算點到家具
     let o = h && h.object; while(o && !o.userData.fid) o = o.parent; return o ? o.userData.fid : null; };
-  // 捕獲階段先處理：點到家具就選取並拖移，並攔下 OrbitControls；點空白照常旋轉鏡頭
+  // 編輯開啟時，捕獲階段先處理：點到家具就選取並拖移，並攔下 OrbitControls；點空白照常旋轉鏡頭
   cv.addEventListener('pointerdown', e => {
     down = [e.clientX, e.clientY];
     if(drag){ e.stopImmediatePropagation(); e.preventDefault(); return; }   // 拖曳中第二根手指不搶
-    if(!edit || e.button!==0) return;
+    if(!editing() || e.button!==0) return;
     const id = pickAt(e); if(!id) return;
     e.stopImmediatePropagation(); e.preventDefault();
     edit.pick(id, e.shiftKey); if(e.shiftKey) return;
@@ -338,11 +360,11 @@ function init(){
   }, true);
   cv.addEventListener('pointermove', e => {
     if(drag){ if(e.pointerId!==drag.id) return; const p = floorAt(e); if(p) edit.move(drag.d, p.x-drag.p0.x, p.z-drag.p0.z); return; }
-    if(!e.buttons && edit) cv.style.cursor = pickAt(e) ? 'grab' : '';
+    if(!e.buttons && editing()) cv.style.cursor = pickAt(e) ? 'grab' : '';
   });
   cv.addEventListener('pointerup', e => {
     if(drag){ if(e.pointerId!==drag.id) return; endDrag(); down = null; return; }
-    if(!walk && edit && down && Math.hypot(e.clientX-down[0], e.clientY-down[1]) <= 6 && !pickAt(e)) edit.pick(null);   // 點空白取消選取
+    if(!walk && editing() && down && Math.hypot(e.clientX-down[0], e.clientY-down[1]) <= 6 && !pickAt(e)) edit.pick(null);   // 點空白取消選取
   }, true);
   const endDrag = () => { if(!drag) return; const d = drag.d; drag = null; cv.style.cursor = 'grab'; edit.end(d); };
   cv.addEventListener('lostpointercapture', e => { if(drag && e.pointerId===drag.id) endDrag(); });   // 拖到一半切走檢視也要收尾
@@ -356,6 +378,7 @@ function init(){
   let pending = false;   // 拖滑桿時一個畫格最多重建一次
   $('v3dWall').oninput = e => { wallH = +e.target.value; cutH = null; $('v3dWallOut').textContent = wallH+' cm';
     if(!pending){ pending = true; requestAnimationFrame(() => { pending = false; build(); }); } };
+  $('v3dEdit').onclick = () => { edit.on = !edit.on; syncEdit(); };
   $('v3dLbl').onchange = e => { labelsGroup.visible = e.target.checked; };
   $('v3dCeil').onchange = e => { ceiling.visible = e.target.checked; };
 }
@@ -383,7 +406,7 @@ window.View3D = {
   show(L, color, key, ed){
     if(!renderer) init();
     layout = L; colorOf = color; edit = ed || null;
-    build(); resize();
+    build(); resize(); syncEdit();
     if(key !== layoutKey){ layoutKey = key; resetCamera(L); }
     if(!running){ running = true; last = 0; requestAnimationFrame(loop); }
   },

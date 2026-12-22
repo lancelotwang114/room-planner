@@ -1305,6 +1305,7 @@ const loadScript = (src, done, sri) => done ? Promise.resolve() : new Promise((o
 const THREE_CDN = 'https://cdn.jsdelivr.net/npm/three@0.147.0/';
 /* 3D 直接編輯：選取、復原、吸附全用 2D 同一套，3D 只負責換算座標 */
 const edit3D = {
+  on: false,   // 預設只檢視，免得轉視角時誤拖家具；回 2D 會重設
   selected: () => selected.filter(s => s.kind==='furniture').map(s => s.id),
   pick(id, add){
     if(!id) clearSel();
@@ -1331,12 +1332,12 @@ async function setView(v){
   document.querySelectorAll('.viewsw button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view===v)));
   const msg = $('v3dMsg'); $('v3d').hidden = v==='2d';
   render();   // 畫布剛從隱藏變可見，重排工具列位置與控制點大小
-  if(v==='2d'){ if(window.View3D) View3D.hide(); return; }
+  if(v==='2d'){ edit3D.on = false; if(window.View3D) View3D.hide(); return; }
   if(!window.View3D){ msg.textContent = '載入 3D…'; msg.hidden = false; }
   try{
     v3dReady = v3dReady || loadScript(THREE_CDN+'build/three.min.js', window.THREE, 'sha384-vV17nr/rMaJqmeZkFUzXLpHdQ+ME5QHKdydaqqN+3Ga39RJlNrTatJxHwGV4ml2C')
       .then(() => loadScript(THREE_CDN+'examples/js/controls/OrbitControls.js', THREE.OrbitControls, 'sha384-I0DMsfimAPIqWT8lF+oA997gRgdUi3jhidoTq3fN0zmn35smXZukD01FLnsPRU9i'))
-      .then(() => loadScript('view3d.js?v=21', window.View3D));
+      .then(() => loadScript('view3d.js?v=22', window.View3D));
     await v3dReady;
   }catch(e){
     v3dReady = null;   // 下次再按重試
@@ -1524,6 +1525,7 @@ function bindUI(){
       if(wallDraft){ endWallDraft(); render(); return; }
       endEdit(); measure=null; clearSel(); render(); return; }
     if(typing) return;
+    if(viewMode==='3d' && !edit3D.on && e.key!=='3' && !((e.ctrlKey||e.metaKey) && /^[zy]$/i.test(e.key))) return;   // 3D 只檢視：R／Delete／方向鍵不動到家具
     if(!e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat){       // 工具快捷鍵（長按不連發）
       const t = {v:'select', h:'pan', b:'room', w:'wall', m:'measure'}[e.key.toLowerCase()];
       if(t){ setMode(t); return; }

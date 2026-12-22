@@ -19,7 +19,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,300,0,0&display=block">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=37">
+<link rel="stylesheet" href="style.css?v=38">
 </head>
 <body>
 <header class="topbar">
@@ -84,7 +84,7 @@
     </ul>
     <h3>3D（頂列 2D／3D／並排）</h3>
     <ul>
-      <li>3D 裡點家具可選取、拖曳移動；<kbd>R</kbd> 旋轉、<kbd>Delete</kbd> 刪除、<kbd>Ctrl</kbd>+<kbd>Z</kbd> 復原，和 2D 同一套。</li>
+      <li>3D 預設只檢視，不會動到家具。按「編輯」後可點選、拖曳家具；<kbd>R</kbd> 旋轉、<kbd>Delete</kbd> 刪除、<kbd>Ctrl</kbd>+<kbd>Z</kbd> 復原，和 2D 同一套。</li>
       <li>並排時改 2D，3D 即時跟著動。改尺寸、畫牆請在 2D。</li>
       <li>人眼視角：<kbd>WASD</kbd>／方向鍵走路，或點地板走過去；牆和家具會擋路。</li>
       <li>地板上的淡紅色＝空間健檢提醒的位置。</li>
@@ -162,6 +162,7 @@
         <button type="button" data-v="top" aria-label="鳥瞰" aria-pressed="false"><span class="msr">grid_view</span><span class="lbl">鳥瞰</span></button>
         <button type="button" data-v="eye" aria-label="人眼" aria-pressed="false"><span class="msr">directions_walk</span><span class="lbl">人眼</span></button>
       </div>
+      <button type="button" class="v3d-edit" id="v3dEdit" aria-pressed="false" title="開啟後可在 3D 裡拖曳家具"><span class="msr">edit</span>編輯</button>
       <label class="v3d-range">牆高<input type="range" id="v3dWall" min="40" max="280" step="10" value="120"><output id="v3dWallOut">120 cm</output></label>
       <label class="v3d-chk"><input type="checkbox" id="v3dLbl" checked>文字</label>
       <label class="v3d-chk"><input type="checkbox" id="v3dCeil" checked>天花板</label>
@@ -250,6 +251,6 @@
   </aside>
 </main>
 
-<script src="app.js?v=44" defer></script>
+<script src="app.js?v=45" defer></script>
 </body>
 </html>
