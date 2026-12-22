@@ -409,6 +409,7 @@ body[data-view="3d"] .canvas-wrap{display:none}
 body[data-view="split"] .v3d{border-left:1px solid var(--line)}
 body[data-view="split"] .v3d .views .lbl{display:none}   /* 並排時 3D 欄窄，視角只留圖示 */
 body[data-view="split"] .v3d-hint{display:none}
+body[data-view="split"] .mode-hint{left:18px; bottom:76px; max-width:calc(100% - 36px); border-radius:14px}   /* 欄窄：提示移到縮放列上方，免得擠成直條 */
 .v3d-bar{display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:8px 14px; background:var(--paper); border-bottom:1px solid var(--line)}
 .v3d .views{display:flex; gap:2px; padding:3px; background:var(--soft); border:1px solid var(--line); border-radius:999px}
 .v3d .views button{display:inline-flex; align-items:center; gap:5px; height:30px; padding:0 12px; border:0; border-radius:999px; background:transparent; color:var(--ink); font:600 12px var(--sans); cursor:pointer}

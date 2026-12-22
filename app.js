@@ -560,10 +560,11 @@ function healthCheck(){
     if(f.type.includes('床')){ const sides = f.rot%180===0 ? ['L','R'] : ['T','B'];
       gaps.filter(g => g.owner===f.id && sides.includes(g.side) && g.gap>=1 && g.gap<60)
           .forEach(g => add(g, `床側上下床空間僅 ${Math.round(g.gap)} cm（建議 ≥ 60）`)); }
-    if(f.type==='茶几') gaps.filter(g => g.owner===f.id && typeOf(g.other).includes('沙發')).forEach(g => {
-      if(g.gap < 30) add(g, `茶几離沙發太近，僅 ${Math.round(g.gap)} cm（建議 35–45）`);
-      else if(g.gap > 60) add(g, `茶几離沙發太遠，${Math.round(g.gap)} cm（建議 35–45）`);
-      else done.add(g.pair); });   // 距離剛好：這道縫是坐著伸腳的，不當走道
+    if(f.type==='茶几'){ const sg = gaps.filter(g => g.owner===f.id && typeOf(g.other).includes('沙發')).sort((a,b) => a.gap-b.gap);
+      const g = sg[0];   // 只看最近的那張沙發（對坐沙發、L 型扶手的其他縫交給走道檢查）
+      if(g){ if(g.gap < 30) add(g, `茶几離沙發太近，僅 ${Math.round(g.gap)} cm（建議 35–45）`);
+        else if(g.gap > 60) add(g, `茶几離沙發太遠，${Math.round(g.gap)} cm（建議 35–45）`);
+        else done.add(g.pair); } }   // 距離剛好：這道縫是坐著伸腳的，不當走道
   });
   // ④ 一般走道（人肩寬約 50 cm，不到 60 cm 連一個人都難走）
   gaps.filter(g => g.gap>=1 && g.gap<clearance.min)
@@ -1311,9 +1312,12 @@ const edit3D = {
     else { if(!isSel('furniture', id)) setSel([{kind:'furniture', id}]); showInsp('sel'); }
     render();
   },
-  begin(id){ const o = state.furniture.find(f => f.id===id); return o ? {o, prev:snapshot(), ox:o.x, oy:o.y, moved:false} : null; },
-  move(d, dx, dy){ const r = snapWithGuides(d.o, 'furniture', d.ox+dx, d.oy+dy); d.o.x = r.x; d.o.y = r.y; d.moved = true; render(); },
-  end(d){ if(d.moved){ snapToWalls(d.o); commit(d.prev); } render(); },
+  begin(id){ const o = state.furniture.find(f => f.id===id); if(!o) return null;
+    const rest = state.furniture.filter(f => f!==o && isSel('furniture', f.id)).map(f => ({f, x:f.x, y:f.y}));   // 多選時整組一起動，和 2D 一致
+    return {o, rest, prev:snapshot(), ox:o.x, oy:o.y, moved:false}; },
+  move(d, dx, dy){ const r = d.rest.length ? {x:d.ox+dx, y:d.oy+dy} : snapWithGuides(d.o, 'furniture', d.ox+dx, d.oy+dy);
+    d.o.x = r.x; d.o.y = r.y; d.rest.forEach(m => { m.f.x = m.x + r.x-d.ox; m.f.y = m.y + r.y-d.oy; }); d.moved = true; render(); },
+  end(d){ if(d.moved){ if(!d.rest.length) snapToWalls(d.o); commit(d.prev); } render(); },
   warnings: () => healthList.map(it => {   // 3D 地板要塗紅的範圍（平面座標）
     if(it.box) return it.box;
     const g = it.g; if(!g) return null; const w = 25;   // 縫寬方向取 50 cm 一條帶
@@ -1326,12 +1330,13 @@ async function setView(v){
   viewMode = v; document.body.dataset.view = v;
   document.querySelectorAll('.viewsw button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view===v)));
   const msg = $('v3dMsg'); $('v3d').hidden = v==='2d';
+  render();   // 畫布剛從隱藏變可見，重排工具列位置與控制點大小
   if(v==='2d'){ if(window.View3D) View3D.hide(); return; }
   if(!window.View3D){ msg.textContent = '載入 3D…'; msg.hidden = false; }
   try{
     v3dReady = v3dReady || loadScript(THREE_CDN+'build/three.min.js', window.THREE, 'sha384-vV17nr/rMaJqmeZkFUzXLpHdQ+ME5QHKdydaqqN+3Ga39RJlNrTatJxHwGV4ml2C')
       .then(() => loadScript(THREE_CDN+'examples/js/controls/OrbitControls.js', THREE.OrbitControls, 'sha384-I0DMsfimAPIqWT8lF+oA997gRgdUi3jhidoTq3fN0zmn35smXZukD01FLnsPRU9i'))
-      .then(() => loadScript('view3d.js?v=20', window.View3D));
+      .then(() => loadScript('view3d.js?v=21', window.View3D));
     await v3dReady;
   }catch(e){
     v3dReady = null;   // 下次再按重試

@@ -189,7 +189,7 @@ function textLabel(t){
 }
 
 function build(){
-  if(world){ scene.remove(world); world.traverse(o => { if(o.geometry) o.geometry.dispose(); if(o.material && o.material.isMaterial && o.material.map){ o.material.map.dispose(); o.material.dispose(); } }); }   // 地板文字的貼圖每次新建，一併釋放
+  if(world){ scene.remove(world); world.traverse(o => { if(o.geometry) o.geometry.dispose(); if(o.material && o.material.isMaterial && (o.material.map || o.isBoxHelper)){ if(o.material.map) o.material.map.dispose(); o.material.dispose(); } }); }   // 地板文字的貼圖每次新建，一併釋放
   world = new THREE.Group(); scene.add(world);
   const L = layout, A = L.area;
   const base = new THREE.Mesh(new THREE.BoxGeometry(A.w+160, 6, A.h+160), mat(0xece4e8)); base.position.set(A.w/2,-3.5,A.h/2); base.receiveShadow = true; world.add(base);
@@ -314,7 +314,7 @@ function init(){
   man = buildMan(); scene.add(man);   // 不放 world，重建牆時不受影響
   const KEY = {KeyW:'w', ArrowUp:'w', KeyS:'s', ArrowDown:'s', KeyA:'a', ArrowLeft:'a', KeyD:'d', ArrowRight:'d'};
   // 走路鍵只在最後點的是 3D 畫面時生效；用捕獲階段攔下，免得 W 切到畫牆、方向鍵移動選取的家具
-  document.addEventListener('pointerdown', e => { focus3d = cv.contains(e.target); }, true);
+  document.addEventListener('pointerdown', e => { focus3d = cv.closest('#v3d').contains(e.target); }, true);
   window.addEventListener('keydown', e => { const k = KEY[e.code]; if(!k || !walk || !running || !focus3d || e.ctrlKey || e.metaKey || e.target.tagName==='INPUT') return;
     keys[k] = true; e.preventDefault(); e.stopImmediatePropagation(); }, true);
   window.addEventListener('keyup', e => { const k = KEY[e.code]; if(k) keys[k] = false; });
@@ -323,26 +323,29 @@ function init(){
   const ndc = e => { const r = cv.getBoundingClientRect(); return {x:(e.clientX-r.left)/r.width*2-1, y:-(e.clientY-r.top)/r.height*2+1}; };
   const floorAt = e => { const pt = new THREE.Vector3(); ray.setFromCamera(ndc(e), camera); return ray.ray.intersectPlane(ground, pt) ? pt : null; };
   const pickAt = e => { if(!furnGrp) return null; ray.setFromCamera(ndc(e), camera);
-    const h = ray.intersectObjects(furnGrp.children, true).find(h => h.object.isMesh);
+    const h = ray.intersectObjects([wallGrp, furnGrp], true).find(h => h.object.isMesh);   // 先打到牆就不算點到家具
     let o = h && h.object; while(o && !o.userData.fid) o = o.parent; return o ? o.userData.fid : null; };
   // 捕獲階段先處理：點到家具就選取並拖移，並攔下 OrbitControls；點空白照常旋轉鏡頭
   cv.addEventListener('pointerdown', e => {
     down = [e.clientX, e.clientY];
+    if(drag){ e.stopImmediatePropagation(); e.preventDefault(); return; }   // 拖曳中第二根手指不搶
     if(!edit || e.button!==0) return;
     const id = pickAt(e); if(!id) return;
     e.stopImmediatePropagation(); e.preventDefault();
     edit.pick(id, e.shiftKey); if(e.shiftKey) return;
     const p0 = floorAt(e), d = edit.begin(id); if(!p0 || !d) return;
-    drag = {d, p0}; cv.setPointerCapture(e.pointerId); cv.style.cursor = 'grabbing';
+    drag = {d, p0, id:e.pointerId}; cv.setPointerCapture(e.pointerId); cv.style.cursor = 'grabbing';
   }, true);
   cv.addEventListener('pointermove', e => {
-    if(drag){ const p = floorAt(e); if(p) edit.move(drag.d, p.x-drag.p0.x, p.z-drag.p0.z); return; }
+    if(drag){ if(e.pointerId!==drag.id) return; const p = floorAt(e); if(p) edit.move(drag.d, p.x-drag.p0.x, p.z-drag.p0.z); return; }
     if(!e.buttons && edit) cv.style.cursor = pickAt(e) ? 'grab' : '';
   });
   cv.addEventListener('pointerup', e => {
-    if(drag){ edit.end(drag.d); drag = null; cv.style.cursor = 'grab'; down = null; return; }
+    if(drag){ if(e.pointerId!==drag.id) return; endDrag(); down = null; return; }
     if(!walk && edit && down && Math.hypot(e.clientX-down[0], e.clientY-down[1]) <= 6 && !pickAt(e)) edit.pick(null);   // 點空白取消選取
   }, true);
+  const endDrag = () => { if(!drag) return; const d = drag.d; drag = null; cv.style.cursor = 'grab'; edit.end(d); };
+  cv.addEventListener('lostpointercapture', e => { if(drag && e.pointerId===drag.id) endDrag(); });   // 拖到一半切走檢視也要收尾
   cv.addEventListener('pointerup', e => {   // 點一下（不是拖曳）地板 → 走過去
     if(!walk || !down || Math.hypot(e.clientX-down[0], e.clientY-down[1]) > 6) return;
     const pt = floorAt(e); if(pt && !pickAt(e)) goal = pt;
