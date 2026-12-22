@@ -253,6 +253,7 @@ input[type=text],input[type=search]{width:100%; font-family:var(--sans)}
 }
 .chipx:hover{background:var(--danger); color:#fff}
 .furn-chip:hover{border-color:var(--accent); box-shadow:0 1px 2px rgba(var(--shadow),.06),0 4px 14px -6px rgba(var(--shadow),.16)}
+@media (pointer:coarse){ .furn-chip{touch-action:pan-y} }   /* 手機：手指在家具卡上也能上下捲清單 */
 .furn-chip:active{cursor:grabbing; transform:scale(.97)}
 /* 色票改成左側色條，讓名稱與尺寸成為主角 */
 .furn-chip .swatch{position:absolute; left:0; top:9px; bottom:9px; width:4px; height:auto; border-radius:0 3px 3px 0; margin:0}

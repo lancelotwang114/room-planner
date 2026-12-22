@@ -59,6 +59,13 @@ eq('床側 40cm 要提醒', HC([F('b','單人床',40,0,90,190)]).some(t => t.inc
 eq('床貼牆 0cm 不報床側', HC([F('b','單人床',0,0,90,190)]).some(t => t.includes('床側')), false);
 eq('茶几離沙發 20cm 太近', HC([F('s','沙發',0,0,200,90), F('t','茶几',40,110,120,60)]).some(t => t.includes('太近')), true);
 eq('茶几離沙發 40cm 不報', HC([F('s','沙發',0,0,200,90), F('t','茶几',40,130,120,60)]).some(t => t.includes('茶几')), false);
+// 外來資料清理
+{ const bad = cleanDoc({tabs:[{area:{w:'5e9',h:300}, grid:0, walls:[{id:'"><img src=x onerror=alert(1)>',x1:'a'}], furniture:[{id:'a',type:'沙發',x:1,color:'"><script>'}, null], bg:{src:'https://x/y.png'}}]});
+  const L = bad.tabs[0]; eq('清理不可信資料', [L.area.w, L.grid, L.walls[0].id, L.walls[0].x1, L.furniture.length, 'color' in L.furniture[0], 'bg' in L], [3000,1,'z1',0,1,false,false]);
+  eq('格式不符回 null', [cleanDoc(null), cleanDoc({tabs:[]}), cleanDoc({tabs:[{}]})], [null,null,null]);
+  const one = n => cleanDoc({tabs:[{name:n, area:{w:300,h:300}, furniture:[F('a','沙發',0,0,200,90)]}]});
+  const m = mergeShared(one('我的'), one('分享')); eq('分享連結不覆蓋自己的格局', [m.tabs.map(t=>t.name), m.active], [['我的','分享'],1]);
+  eq('同一份分享不重複加', mergeShared(m, one('分享')).tabs.length, 2); }
 eq('對坐沙發只看近的那張', HC([F('s','沙發',0,0,200,90), F('t','茶几',40,130,120,60), F('s2','沙發',0,290,200,90)]).some(t => t.includes('太遠')), false);
 eq('餐椅貼餐桌不算擋拉椅', HC([F('d','餐桌',100,100,120,80), F('c','餐椅',100,180,45,50)]).some(t => t.includes('拉椅')), false);
 eq('書桌前 50cm 要提醒椅子後退', HC([F('d','書桌',0,0,120,60), F('w','衣櫃',0,110,120,60)]).some(t => t.includes('椅子後退')), true);

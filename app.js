@@ -43,7 +43,7 @@ let pinching = false;              // 雙指縮放中
 const NS = 'http://www.w3.org/2000/svg';
 const FCOLORS = ['#fecaca','#fed7aa','#fde68a','#bbf7d0','#a5f3fc','#c7d2fe','#f5d0fe','#e2e8f0'];
 
-function todayStr(){ return new Date().toISOString().slice(0,10); }
+function todayStr(){ return new Date().toLocaleDateString('sv-SE'); }   // 本地日期 YYYY-MM-DD（toISOString 是 UTC，台灣早上 8 點前會少一天）
 function blankLayout(name){
   return { name, date:todayStr(), area:{w:600,h:500}, grid:10, snap:true, walls:[], furniture:[], texts:[], customTypes:[] };
 }
@@ -147,12 +147,13 @@ function undo(){ if(!undoStack.length) return; redoStack.push(snapshot()); apply
 function redo(){ if(!redoStack.length) return; undoStack.push(snapshot()); applyDoc(JSON.parse(redoStack.pop())); }
 let saveFailed = false;
 function setSaveState(t){ const el = $('saveState'); if(el) el.textContent = t; }
-function save(){ clearTimeout(saveTimer); saveTimer = setTimeout(()=>{
+function save(){ clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 400); }
+function saveNow(){ clearTimeout(saveTimer); saveTimer = null;
   try{ localStorage.setItem(LS, snapshot()); saveFailed=false;
        setSaveState('已自動儲存 ' + new Date().toTimeString().slice(0,5)); }
   catch(e){ setSaveState('自動儲存失敗');
     if(!saveFailed){ saveFailed=true; showToast('自動儲存失敗（空間不足，底圖可能過大）→ 請用「存檔」'); } }
-}, 400); }
+}
 /* 走道門檻是使用者偏好，不進格局檔（存檔／分享連結不受影響） */
 const CLEAR_LS = 'roomplanner_clearance';
 function loadClearance(){
@@ -1156,14 +1157,15 @@ function startPaletteDrag(e, chip){
   place(e.clientX, e.clientY);
   function mv(ev){ place(ev.clientX, ev.clientY); }
   function up(ev){
-    window.removeEventListener('pointermove',mv); window.removeEventListener('pointerup',up); ghost.remove();
+    window.removeEventListener('pointermove',mv); window.removeEventListener('pointerup',up); window.removeEventListener('pointercancel',up); ghost.remove();
+    if(ev.type==='pointercancel') return;   // 手機上變成捲動清單
     const r = svg.getBoundingClientRect();
     // 沒拖動＝點一下：與 Enter 相同，加到格局中央
     if(Math.hypot(ev.clientX-e.clientX, ev.clientY-e.clientY) < 6){ const c = (viewMode!=='2d' && window.View3D && View3D.spot()) || {x:state.area.w/2, y:state.area.h/2};   // 3D 時放在人偶面前／畫面中心
       addFurniture(type, c.x, c.y); showToast('已加入 '+type); }
     else if(ev.clientX>=r.left && ev.clientX<=r.right && ev.clientY>=r.top && ev.clientY<=r.bottom){ const p=toSvg(ev); addFurniture(type, p.x, p.y); }
   }
-  window.addEventListener('pointermove',mv); window.addEventListener('pointerup',up);
+  window.addEventListener('pointermove',mv); window.addEventListener('pointerup',up); window.addEventListener('pointercancel',up);
 }
 
 /* ---------- 分頁 ---------- */
@@ -1287,8 +1289,39 @@ function loadFromText(txt){
   }
   if(!o){ showToast('檔案格式不符'); return; }
   if(!o.tabs){ o = migrate(o); }                       // 舊 v1 單一格局 → 包成分頁
-  if(o.tabs && o.tabs[0] && o.tabs[0].area){ undoStack=[]; redoStack=[]; applyDoc(o, true); showToast('已讀取'); }
+  o = cleanDoc(o);
+  if(o){ const prev = snapshot(); applyDoc(o, true); commit(prev); showToast('已讀取；按復原可回到原本的格局'); }
   else showToast('檔案格式不符');
+}
+/* 外來資料（分享連結／讀檔／暫存）一律重建成已知欄位：數字轉數字、id 與顏色驗格式。
+   畫面用 innerHTML 組字串，不清理的話別人給的連結可以夾帶程式碼；grid 為 0 也會讓格線無限迴圈。 */
+function cleanDoc(o){
+  if(!o || !Array.isArray(o.tabs)) return null;
+  const num = (v, def, lo=-1e5, hi=1e5) => { const n = v==null || v==='' ? NaN : +v; return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : def; };
+  const str = (v, def='') => typeof v==='string' ? v : def;
+  const list = v => (Array.isArray(v) ? v : []).filter(x => x && typeof x==='object');
+  let n = 0; const id = v => /^[\w-]+$/.test(v) ? String(v) : 'z'+(++n);
+  const tabs = list(o.tabs).filter(L => L.area).map((L,i) => {
+    const r = { name:str(L.name, '格局 '+(i+1)), date:str(L.date, todayStr()),
+      area:{w:num(L.area.w,600,100,3000), h:num(L.area.h,500,100,3000)}, grid:num(L.grid,10,1,100), snap:L.snap!==false,
+      walls:list(L.walls).map(w => ({id:id(w.id), x1:num(w.x1,0), y1:num(w.y1,0), x2:num(w.x2,0), y2:num(w.y2,0), t:num(w.t,WALL_THICK)})),
+      furniture:list(L.furniture).map(f => { const g = {id:id(f.id), type:str(f.type,'家具'), x:num(f.x,0), y:num(f.y,0), w:num(f.w,60,1,3000), d:num(f.d,60,1,3000), rot:num(f.rot,0), label:str(f.label)};
+        if(f.swing!=null) g.swing = num(f.swing,0,0,3);
+        if(/^#[0-9a-f]{3,8}$/i.test(f.color)) g.color = f.color;
+        return g; }),
+      texts:list(L.texts).map(t => ({id:id(t.id), x:num(t.x,0), y:num(t.y,0), t:str(t.t), size:num(t.size,20,1,500)})),
+      customTypes:list(L.customTypes).filter(c => typeof c.n==='string').map(c => ({n:c.n, w:num(c.w,60,1,3000), d:num(c.d,60,1,3000)})) };
+    const b = L.bg; if(b && /^data:image\//.test(b.src)) r.bg = {src:b.src, x:num(b.x,0), y:num(b.y,0), w:num(b.w,600), h:num(b.h,500), opacity:num(b.opacity,.5,0,1)};
+    return r; });
+  return tabs.length ? {version:2, active:num(o.active,0,0,tabs.length-1)|0, tabs} : null;
+}
+/* 分享連結併進自己的暫存：接在後面成新分頁，不覆蓋；同一份已經有了就直接切過去 */
+function mergeShared(mine, shared){
+  const used = L => L.walls.length || L.furniture.length || L.texts.length || L.bg;
+  if(!mine || !mine.tabs.some(used)) return shared;
+  const at = shared.tabs.map(L => { const k = JSON.stringify(L); let i = mine.tabs.findIndex(m => JSON.stringify(m)===k);
+    if(i<0) i = mine.tabs.push(L)-1; return i; });
+  mine.active = at[shared.active]; return mine;
 }
 function migrate(o){
   const L = blankLayout('格局 1');
@@ -1337,7 +1370,7 @@ async function setView(v){
   try{
     v3dReady = v3dReady || loadScript(THREE_CDN+'build/three.min.js', window.THREE, 'sha384-vV17nr/rMaJqmeZkFUzXLpHdQ+ME5QHKdydaqqN+3Ga39RJlNrTatJxHwGV4ml2C')
       .then(() => loadScript(THREE_CDN+'examples/js/controls/OrbitControls.js', THREE.OrbitControls, 'sha384-I0DMsfimAPIqWT8lF+oA997gRgdUi3jhidoTq3fN0zmn35smXZukD01FLnsPRU9i'))
-      .then(() => loadScript('view3d.js?v=22', window.View3D));
+      .then(() => loadScript('view3d.js?v=24', window.View3D));
     await v3dReady;
   }catch(e){
     v3dReady = null;   // 下次再按重試
@@ -1525,7 +1558,7 @@ function bindUI(){
       if(wallDraft){ endWallDraft(); render(); return; }
       endEdit(); measure=null; clearSel(); render(); return; }
     if(typing) return;
-    if(viewMode==='3d' && !edit3D.on && e.key!=='3' && !((e.ctrlKey||e.metaKey) && /^[zy]$/i.test(e.key))) return;   // 3D 只檢視：R／Delete／方向鍵不動到家具
+    if((viewMode==='3d' || viewMode==='split' && window.View3D && View3D.focused()) && !edit3D.on && e.key!=='3' && !((e.ctrlKey||e.metaKey) && /^[zy]$/i.test(e.key))) return;   // 3D 只檢視：R／Delete／方向鍵不動到家具
     if(!e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat){       // 工具快捷鍵（長按不連發）
       const t = {v:'select', h:'pan', b:'room', w:'wall', m:'measure'}[e.key.toLowerCase()];
       if(t){ setMode(t); return; }
@@ -1539,6 +1572,7 @@ function bindUI(){
     if((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='v'){ pasteClip(); return; }
     if((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='a'){ e.preventDefault(); selectAll(); return; }
     if(e.key==='Delete'||e.key==='Backspace'){ e.preventDefault(); deleteSel(); return; }
+    if(e.ctrlKey || e.metaKey) return;   // Ctrl+R 是重新整理，不要順便轉家具
     if(e.key.toLowerCase()==='r'){ rotateSel(); return; }
     const step = e.shiftKey ? 1 : state.grid;
     if(e.key==='ArrowLeft'){ e.preventDefault(); nudge(-step,0); }
@@ -1548,6 +1582,7 @@ function bindUI(){
   });
   window.addEventListener('keyup', e => { if(e.code==='Space'){ spaceDown=false; svg.classList.toggle('mode-pan', mode==='pan'); } });
   window.addEventListener('resize', () => { if(view) applyView(); });
+  window.addEventListener('pagehide', () => { if(saveTimer) saveNow(); });   // 改完馬上關分頁也存得到
 }
 
 /* ---------- 範例：三房兩廳 ---------- */
@@ -1586,15 +1621,16 @@ async function init(){
   if(!svg) return;               // 無畫布（如 selftest.html）→ 只載函式，不啟動 UI
   doc = null;
   loadClearance();
+  try{ const o = JSON.parse(localStorage.getItem(LS)); doc = cleanDoc(o && !o.tabs && o.area ? migrate(o) : o); }catch(e){}
+  let shared = null;
   if(location.hash.startsWith('#d=')){          // 分享連結
-    try{ const o=JSON.parse(await ungzipB64(location.hash.slice(3))); if(o&&o.tabs) doc=o; }catch(e){}
+    try{ shared = cleanDoc(JSON.parse(await ungzipB64(location.hash.slice(3)))); }catch(e){}
+    if(shared) doc = mergeShared(doc, shared);
     history.replaceState(null,'',location.pathname+location.search);
   }
-  if(!doc){
-    try{ const raw=localStorage.getItem(LS); doc = raw ? JSON.parse(raw) : blankDoc(); }catch(e){ doc = blankDoc(); }
-  }
-  if(!doc || !doc.tabs){ doc = doc && doc.area ? migrate(doc) : blankDoc(); }
+  doc = doc || blankDoc();
   setActive(doc.active||0); fixIds(); fitView();
   initTheme(); applyPalette(document.documentElement.dataset.palette || 'candy'); bindUI(); renderTabs(); renderCatalog(); syncInputs(); setMode('select');
+  if(shared){ save(); showToast('已開啟分享的格局'); }
 }
 init();
