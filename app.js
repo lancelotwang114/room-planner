@@ -134,17 +134,19 @@ let editPrev = null;   // 文字/標籤即時編輯：focus 時抓一次基準�
 function snapshot(){ return JSON.stringify(doc); }
 function commit(prev){
   if(prev !== undefined && prev !== snapshot()){
-    undoStack.push(prev); if(undoStack.length>80) undoStack.shift(); redoStack = [];
+    undoStack.push(prev); if(undoStack.length>80) undoStack.shift(); redoStack = []; histBtns();
   }
   save();
 }
+/* 沒得復原／重做時按鈕變灰。用 aria-disabled 不用 disabled：鍵盤焦點不會掉，打字中按復原也不會被吃掉 */
+function histBtns(){ $('btnUndo').setAttribute('aria-disabled', !undoStack.length); $('btnRedo').setAttribute('aria-disabled', !redoStack.length); }
 function applyDoc(o, refit){
   doc = o; setActive(Math.min(doc.active||0, doc.tabs.length-1)); fixIds();
   selected = []; if(refit || !view) fitView();
   render(); renderTabs(); renderCatalog(); syncInputs(); save();
 }
-function undo(){ if(!undoStack.length) return; redoStack.push(snapshot()); applyDoc(JSON.parse(undoStack.pop())); }
-function redo(){ if(!redoStack.length) return; undoStack.push(snapshot()); applyDoc(JSON.parse(redoStack.pop())); }
+function undo(){ if(!undoStack.length) return; redoStack.push(snapshot()); applyDoc(JSON.parse(undoStack.pop())); histBtns(); }
+function redo(){ if(!redoStack.length) return; undoStack.push(snapshot()); applyDoc(JSON.parse(redoStack.pop())); histBtns(); }
 let saveFailed = false;
 function setSaveState(t){ const el = $('saveState'); if(el) el.textContent = t; }
 function save(){ clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 400); }
@@ -632,8 +634,10 @@ function render(){
   const bc = $('bgCtl'); if(bc) bc.hidden = !state.bg;
   const bo = $('bgOpacity'); if(bo && state.bg) bo.value = state.bg.opacity;
   const lbl = $('zoomLabel'); if(lbl) lbl.textContent = Math.round((fitW||view.w)/view.w*100) + '%';
-  if(viewMode!=='2d' && window.View3D) View3D.update(state, doc.active);   // 3D 跟著改（下一格才重建）
+  sync3D();
 }
+function sync3D(){ if(viewMode!=='2d' && window.View3D) View3D.update(state, doc.active); }   // 3D 跟著改（下一格才重建）
+function dragSync(){ if(viewMode==='split'){ renderHealth(); sync3D(); } }   // 並排時 2D 拖到一半，3D 位置與紅色提醒就跟著動
 function updatePyeong(){
   const p = (state.area.w * state.area.h / PYEONG_CM2);
   const el = $('pyeong'); if(el) el.textContent = `${p.toFixed(1)} 坪 · ${(state.area.w*state.area.h/10000).toFixed(1)} m²`;
@@ -766,14 +770,14 @@ function startSingleDrag(e, o, kind, g){
     const r=snapWithGuides(o,kind, ox+(p.x-start.x), oy+(p.y-start.y));
     o.x=r.x; o.y=r.y; moved=true; hideCtxBar();
     if(g) g.setAttribute('transform', `translate(${o.x-ox} ${o.y-oy}) ${base}`);
-    drawGuides(r.guides);
+    drawGuides(r.guides); dragSync();
   }
   function up(){ window.removeEventListener('pointermove',mv); window.removeEventListener('pointerup',up); clearGuides();
     if(moved){ if(kind==='furniture') snapToWalls(o); commit(prev); } render(); }
   window.addEventListener('pointermove',mv); window.addEventListener('pointerup',up);
 }
 
-/* ---------- 群組拖移（家具/文字/牆，只改 transform，放開才重繪） ---------- */
+/* ---------- 群組拖移（家具/文字/牆，2D 只改 transform，放開才重繪） ---------- */
 function startGroupDrag(e){
   e.preventDefault();
   const prev = snapshot(); const start = toSvg(e);
@@ -785,10 +789,15 @@ function startGroupDrag(e){
     return {s,o,g,base,orig};
   }).filter(Boolean);
   let moved = false;
+  const place = (dx, dy) => items.forEach(it => {
+    if(it.s.kind==='wall'){ it.o.x1=it.orig.x1+dx; it.o.y1=it.orig.y1+dy; it.o.x2=it.orig.x2+dx; it.o.y2=it.orig.y2+dy; }
+    else { it.o.x=it.orig.x+dx; it.o.y=it.orig.y+dy; }
+  });
   function mv(ev){
     if(pinching) return;
     const p = toSvg(ev); let dx=p.x-start.x, dy=p.y-start.y; moved = true; hideCtxBar();
     items.forEach(it => { if(it.g) it.g.setAttribute('transform', `translate(${dx} ${dy}) ${it.base}`); });
+    place(dx, dy); dragSync();
   }
   function up(ev){
     window.removeEventListener('pointermove',mv); window.removeEventListener('pointerup',up);
@@ -796,10 +805,7 @@ function startGroupDrag(e){
     const p = toSvg(ev); let dx = snap(p.x-start.x) , dy = snap(p.y-start.y);
     if(!state.snap){ dx = Math.round(p.x-start.x); dy = Math.round(p.y-start.y); }
     else { dx = Math.round((p.x-start.x)/state.grid)*state.grid; dy = Math.round((p.y-start.y)/state.grid)*state.grid; }
-    items.forEach(it => {
-      if(it.s.kind==='wall'){ it.o.x1=it.orig.x1+dx; it.o.y1=it.orig.y1+dy; it.o.x2=it.orig.x2+dx; it.o.y2=it.orig.y2+dy; }
-      else { it.o.x=it.orig.x+dx; it.o.y=it.orig.y+dy; }
-    });
+    place(dx, dy);
     if(items.length===1 && items[0].s.kind==='furniture') snapToWalls(items[0].o);
     commit(prev); render();
   }
@@ -1051,7 +1057,7 @@ function nudge(dx,dy){
 
 /* ---------- 左側編輯面板 ---------- */
 // 即時編輯文字時只換畫布上那個 text 節點，不重繪整面板（避免輸入框重建→游標跳尾）
-function liveEditText(sel, str){ const el=svg.querySelector(sel); if(el) el.textContent=str; save(); }
+function liveEditText(sel, str){ const el=svg.querySelector(sel); if(el) el.textContent=str; $('btnUndo').setAttribute('aria-disabled', false); save(); }
 function beginEdit(){ if(editPrev===null) editPrev=snapshot(); }
 function endEdit(){ if(editPrev!==null){ commit(editPrev); editPrev=null; render(); } }
 function renderEditor(){

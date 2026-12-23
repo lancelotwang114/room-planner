@@ -19,7 +19,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,300,0,0&display=block">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=39">
+<link rel="stylesheet" href="style.css?v=40">
 </head>
 <body>
 <header class="topbar">
@@ -28,8 +28,8 @@
     <span class="bname"><b>房屋配置</b><small class="savestate" id="saveState" aria-live="polite"></small></span>
   </div>
   <div class="toolgroups">
-    <button id="btnUndo" class="ib" title="復原 (Ctrl+Z)" aria-label="復原"><span class="msr">undo</span></button>
-    <button id="btnRedo" class="ib" title="重做 (Ctrl+Y)" aria-label="重做"><span class="msr">redo</span></button>
+    <button id="btnUndo" class="ib" aria-disabled="true" title="復原 (Ctrl+Z)" aria-label="復原"><span class="msr">undo</span></button>
+    <button id="btnRedo" class="ib" aria-disabled="true" title="重做 (Ctrl+Y)" aria-label="重做"><span class="msr">redo</span></button>
     <div class="viewsw" role="group" aria-label="檢視模式">
       <button data-view="2d" aria-pressed="true" title="平面圖（快捷鍵 3 切換）">2D</button>
       <button data-view="3d" aria-pressed="false" title="3D（快捷鍵 3 切換）">3D</button>
@@ -251,6 +251,6 @@
   </aside>
 </main>
 
-<script src="app.js?v=47" defer></script>
+<script src="app.js?v=48" defer></script>
 </body>
 </html>

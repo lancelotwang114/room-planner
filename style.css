@@ -122,6 +122,7 @@ button:active{transform:scale(.97)}
 }
 .topbar .ib{width:36px; border-radius:var(--r-ctl)}
 .topbar .ib:hover{background:var(--hover-bg); color:var(--accent)}
+.topbar .ib[aria-disabled=true]{opacity:.35; background:transparent; color:var(--muted); cursor:default}
 /* 存檔分裂鈕：左主動作、右開選單，合起來一顆膠囊 */
 .split{display:flex; margin:0 4px}
 .topbar .split > button.primary{background:var(--action); color:var(--on-accent); font-weight:700}
