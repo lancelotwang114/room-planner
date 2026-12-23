@@ -1058,7 +1058,7 @@ function nudge(dx,dy){
 /* ---------- 左側編輯面板 ---------- */
 // 即時編輯文字時只換畫布上那個 text 節點，不重繪整面板（避免輸入框重建→游標跳尾）
 function liveEditText(sel, str){ const el=svg.querySelector(sel); if(el) el.textContent=str; $('btnUndo').setAttribute('aria-disabled', false); save(); }
-function beginEdit(){ if(editPrev===null) editPrev=snapshot(); }
+function beginEdit(){ editPrev=snapshot(); }   // 每次 focus 都重抓：上次點進來沒改字時不會觸發 change，舊基準會殘留
 function endEdit(){ if(editPrev!==null){ commit(editPrev); editPrev=null; render(); } }
 function renderEditor(){
   const box = $('editor');
